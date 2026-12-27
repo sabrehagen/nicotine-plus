@@ -1,16 +1,23 @@
 <!--
-  SPDX-FileCopyrightText: 2006-2025 Nicotine+ Contributors
+  SPDX-FileCopyrightText: 2006-2026 Nicotine+ Contributors
   SPDX-License-Identifier: GPL-3.0-or-later
 -->
 
 # Soulseek Protocol Documentation
 
-[Last updated on January 1, 2026](https://github.com/nicotine-plus/nicotine-plus/commits/master/doc/SLSKPROTOCOL.md)
+[Last updated on November 30, 2026](https://github.com/nicotine-plus/nicotine-plus/commits/master/doc/SLSKPROTOCOL.md)
 
 Since the official Soulseek client and server is proprietary software, this
 documentation has been compiled thanks to years of reverse engineering efforts.
-To preserve the health of the Soulseek network, please do not modify or extend
-the protocol in ways that negatively impact the network.
+The protocol is old and rigid, with various client implementations existing in
+the wild. Careful coordination between clients is absolutely essential. Do not
+extend the protocol without the approval of Soulseek's administrators.
+
+Please use existing client implementations when possible instead of
+implementing your own. Clients need a lot of fine details to ensure proper
+compatibility with the server and other peers, but this documentation does
+not necessarily capture all of them. The risk of introducing subtle bugs that
+have a negative effect on the network is very high.
 
 If you find any inconsistencies, errors or omissions in the documentation,
 please report them.
@@ -138,6 +145,14 @@ please report them.
 | `2`  | Online  |
 
 
+## Room Types
+
+| Code | Type    |
+|------|---------|
+| `0`  | Public  |
+| `1`  | Private |
+
+
 ## Upload Permissions
 
 | Code | Status          |
@@ -185,6 +200,14 @@ please report them.
 | `User limit of x files exceeded`     | Exclusive to Nicotine+, no longer used in Nicotine+ >=3.1.1 |
 
 
+## Reserved Path Specifiers
+
+| Specifier | Description                                       |
+|-----------|---------------------------------------------------|
+| `\`       | Path separator, only backslash is valid           |
+| `@@abcde` | Randomized share root prefix (used by SoulseekQt) |
+
+
 ## File Attribute Types
 
 | Code   | Attribute (unit)   |
@@ -192,7 +215,7 @@ please report them.
 | `0`    | Bitrate (kbps)     |
 | `1`    | Duration (seconds) |
 | `2`    | VBR (0 or 1)       |
-| `3`    | Encoder (unused)   |
+| `3`    | Encoder `OBSOLETE` |
 | `4`    | Sample Rate (Hz)   |
 | `5`    | Bit Depth (bits)   |
 
@@ -215,14 +238,100 @@ missing if a file does not provide them.
     -   `{1: duration, 4: sample rate, 5: bit depth}`
 
 
+## Major Versions
+
+Established clients have unique numbers to avoid impersonating each other.
+
+### Reserved
+
+| Major Version | Client                                  |
+|---------------|-----------------------------------------|
+| `157`         | [Soulseek NS and SoulseekQt](#soulseek) |
+| `158` / `159` | *Reserved for SoulseekQt development*   |
+| `160`         | [Nicotine+](#nicotine)                  |
+| `169`         | seeleseek                               |
+| `170`         | [Soulseek.NET](#soulseeknet) *(C# API)* |
+| `175`         | aioslsk *(Python API)*                  |
+| `176`         | soulseek-rs *(Rust API)*                |
+| `177`         | *Experimental development and testing*  |
+
+### Obsolete
+
+| Major Version | Client                    |
+|---------------|---------------------------|
+| `156` or less | Soulseek® *(pre-NS)*      |
+| `178`         | Museek+                   |
+| `180`         | PySoulSeek                |
+| `181`         | Nicotine+ 1.2.0 to 1.2.11 |
+| `182`         | Museek+                   |
+| `198`         | Nicotine 1.0.6 to 1.0.8   |
+| `200`         | Nicotine 1.0.4 and below  |
+
+
+## Minor Versions
+
+Any non-zero **uint32** number may be chosen. These projects have made their
+own rules for versioning.
+
+### Nicotine+
+
+The project maintainer increments the minor version when adding support for
+significant network capabilities.
+
+#### Major Version `160`
+
+| Minor Version | Release Versions |
+|---------------|------------------|
+| `1`           | 2.2.1 to 3.2.9   |
+| `2`           | 3.3.0 to 3.3.11  |
+| `3`           | 3.4.0 and above  |
+
+### Soulseek.NET
+
+API library requires each downstream project to choose a unique `minorVersion`.
+
+#### Major Version `170`
+
+| Minor Version | Client                                 |
+|---------------|----------------------------------------|
+| `100`         | *All legacy clients up to API 8.5.0*   |
+| `760`         | slskd *(API reference implementation)* |
+| `9999`        | *Experimental development and testing* |
+
+### Soulseek®
+
+Official client minor version only increments occasionally. It may signify
+different server functionality.
+
+#### Major Version `157`
+
+| Minor Version | Release                                      |
+|---------------|----------------------------------------------|
+| `1` to `11`   | *"New Server Test"* <=12d (`INVALIDVERSION`) |
+| `17` (`0x11`) | NS 13c                                       |
+| `19` (`0x13`) | NS 13e                                       |
+| `19`          | Qt 2011-4-19 *"Public Build 1"*              |
+| `19`          | Qt 2011-5-08 *"Public Build 2"*              |
+| `100`         | Qt 2011-5-18 *"Public Build 3"*              |
+| `100`         | Qt 2011-6-14 *"Public Build 4"*              |
+| `100`         | Qt 2011-6-29 *"Public Build 5"*              |
+| `100`         | Qt 2011-7-20 *"Public Build 6"*              |
+| `100`         | Qt 2011-7-28                                 |
+| `100`         | Qt ...                                       |
+| `100`         | Qt 2023-1-15                                 |
+| `101`         | Qt 2024-2-01                                 |
+| `101`         | Qt 2026-4-30                                 |
+
+
 # Server Messages
 
 Server messages are used by clients to interface with the server over a
 connection (TCP). In Nicotine+, these messages are defined in slskmessages.py.
 
-If you want a Soulseek server, check out [Soulfind](https://github.com/soulfind-dev/soulfind).
-Soulfind is obviously not exactly the same as the official proprietary Soulseek
-server, but it handles the protocol well enough (and can be modified).
+If you want a Soulseek server, [Soulfind](https://github.com/soulfind-dev/soulfind)
+is an open source implementation (unrelated to the official proprietary Soulseek
+server). It handles the protocol well enough for development and testing of client
+implementations.
 
 
 ## Server Message Format
@@ -237,39 +346,39 @@ server, but it handles the protocol well enough (and can be modified).
 | Code   | Message                                                        |
 |--------|----------------------------------------------------------------|
 | `1`    | [Login](#server-code-1)                                        |
-| `2`    | [Set Listen Port](#server-code-2)                              |
+| `2`    | [Set Wait Port](#server-code-2)                                |
 | `3`    | [Get Peer Address](#server-code-3)                             |
 | `5`    | [Watch User](#server-code-5)                                   |
 | `6`    | [Unwatch User](#server-code-6)                                 |
 | `7`    | [Get User Status](#server-code-7)                              |
 | `11`   | [Ignore User](#server-code-11) `OBSOLETE`                      |
 | `12`   | [Unignore User](#server-code-12) `OBSOLETE`                    |
-| `13`   | [Say in Chat Room](#server-code-13)                            |
+| `13`   | [Say Chatroom](#server-code-13)                                |
 | `14`   | [Join Room](#server-code-14)                                   |
 | `15`   | [Leave Room](#server-code-15)                                  |
 | `16`   | [User Joined Room](#server-code-16)                            |
 | `17`   | [User Left Room](#server-code-17)                              |
 | `18`   | [Connect To Peer](#server-code-18)                             |
-| `22`   | [Private Messages](#server-code-22)                            |
-| `23`   | [Acknowledge Private Message](#server-code-23)                 |
+| `22`   | [Message User](#server-code-22)                                |
+| `23`   | [Message Acked](#server-code-23)                               |
 | `25`   | [File Search Room](#server-code-25) `OBSOLETE`                 |
 | `26`   | [File Search](#server-code-26)                                 |
-| `28`   | [Set Online Status](#server-code-28)                           |
-| `32`   | [Ping](#server-code-32)                                        |
+| `28`   | [Set Status](#server-code-28)                                  |
+| `32`   | [Server Ping](#server-code-32)                                 |
 | `33`   | [Send Connect Token](#server-code-33) `OBSOLETE`               |
 | `34`   | [Send Download Speed](#server-code-34) `OBSOLETE`              |
 | `35`   | [Shared Folders & Files](#server-code-35)                      |
 | `36`   | [Get User Stats](#server-code-36)                              |
 | `40`   | [Upload Slots Full](#server-code-40) `OBSOLETE`                |
-| `41`   | [Kicked from Server](#server-code-41)                          |
+| `41`   | [Relogged](#server-code-41)                                    |
 | `42`   | [User Search](#server-code-42)                                 |
 | `50`   | [Similar Recommendations](#server-code-50) `OBSOLETE`          |
-| `51`   | [Interest Add](#server-code-51)                                |
-| `52`   | [Interest Remove](#server-code-52)                             |
-| `54`   | [Get Recommendations](#server-code-54)                         |
+| `51`   | [Add Thing I Like](#server-code-51)                            |
+| `52`   | [Remove Thing I Like](#server-code-52)                         |
+| `54`   | [Recommendations](#server-code-54)                             |
 | `55`   | [My Recommendations](#server-code-55) `OBSOLETE`               |
-| `56`   | [Get Global Recommendations](#server-code-56)                  |
-| `57`   | [Get User Interests](#server-code-57)                          |
+| `56`   | [Global Recommendations](#server-code-56)                      |
+| `57`   | [User Interests](#server-code-57)                              |
 | `58`   | [Admin Command](#server-code-58) `OBSOLETE`                    |
 | `59`   | [Place In Line Request](#server-code-59) `OBSOLETE`            |
 | `60`   | [Place In Line Response](#server-code-60) `OBSOLETE`           |
@@ -277,43 +386,43 @@ server, but it handles the protocol well enough (and can be modified).
 | `63`   | [Room Removed](#server-code-63) `OBSOLETE`                     |
 | `64`   | [Room List](#server-code-64)                                   |
 | `65`   | [Exact File Search](#server-code-65) `OBSOLETE`                |
-| `66`   | [Global/Admin Message](#server-code-66)                        |
+| `66`   | [Admin Message](#server-code-66)                               |
 | `67`   | [Global User List](#server-code-67) `OBSOLETE`                 |
 | `68`   | [Tunneled Message](#server-code-68) `OBSOLETE`                 |
 | `69`   | [Privileged Users](#server-code-69)                            |
-| `71`   | [Have No Parents](#server-code-71)                             |
-| `73`   | [Parent's IP](#server-code-73) `DEPRECATED`                    |
+| `71`   | [Have No Parent](#server-code-71)                              |
+| `73`   | [Parent IP](#server-code-73) `DEPRECATED`                      |
 | `83`   | [Parent Min Speed](#server-code-83)                            |
 | `84`   | [Parent Speed Ratio](#server-code-84)                          |
 | `86`   | [Parent Inactivity Timeout](#server-code-86) `OBSOLETE`        |
 | `87`   | [Search Inactivity Timeout](#server-code-87) `OBSOLETE`        |
-| `88`   | [Minimum Parents In Cache](#server-code-88) `OBSOLETE`         |
-| `90`   | [Distributed Ping Interval](#server-code-90) `OBSOLETE`        |
-| `91`   | [Add Privileged User](#server-code-91) `OBSOLETE`              |
+| `88`   | [Min Parents In Cache](#server-code-88) `OBSOLETE`             |
+| `90`   | [Distrib Ping Interval](#server-code-90) `OBSOLETE`            |
+| `91`   | [Add To Privileged](#server-code-91) `OBSOLETE`                |
 | `92`   | [Check Privileges](#server-code-92)                            |
 | `93`   | [Embedded Message](#server-code-93)                            |
 | `100`  | [Accept Children](#server-code-100)                            |
 | `102`  | [Possible Parents](#server-code-102)                           |
 | `103`  | [Wishlist Search](#server-code-103)                            |
 | `104`  | [Wishlist Interval](#server-code-104)                          |
-| `110`  | [Get Similar Users](#server-code-110)                          |
-| `111`  | [Get Item Recommendations](#server-code-111)                   |
-| `112`  | [Get Item Similar Users](#server-code-112)                     |
+| `110`  | [Similar Users](#server-code-110)                              |
+| `111`  | [Item Recommendations](#server-code-111)                       |
+| `112`  | [Item Similar Users](#server-code-112)                         |
 | `113`  | [Room Tickers](#server-code-113)                               |
-| `114`  | [Room Ticker Add](#server-code-114)                            |
-| `115`  | [Room Ticker Remove](#server-code-115)                         |
+| `114`  | [Room Ticker Added](#server-code-114)                          |
+| `115`  | [Room Ticker Removed](#server-code-115)                        |
 | `116`  | [Set Room Ticker](#server-code-116)                            |
-| `117`  | [Hated Interest Add](#server-code-117)                         |
-| `118`  | [Hated Interest Remove](#server-code-118)                      |
+| `117`  | [Add Thing I Hate](#server-code-117)                           |
+| `118`  | [Remove Thing I Hate](#server-code-118)                        |
 | `120`  | [Room Search](#server-code-120)                                |
 | `121`  | [Send Upload Speed](#server-code-121)                          |
-| `122`  | [User Privileges](#server-code-122) `DEPRECATED`               |
+| `122`  | [User Privileged](#server-code-122) `DEPRECATED`               |
 | `123`  | [Give Privileges](#server-code-123)                            |
 | `124`  | [Notify Privileges](#server-code-124) `DEPRECATED`             |
-| `125`  | [Acknowledge Notify Privileges](#server-code-125) `DEPRECATED` |
+| `125`  | [Ack Notify Privileges](#server-code-125) `DEPRECATED`         |
 | `126`  | [Branch Level](#server-code-126)                               |
 | `127`  | [Branch Root](#server-code-127)                                |
-| `129`  | [Child Depth](#server-code-129) `DEPRECATED`                   |
+| `129`  | [Child Depth](#server-code-129) `OBSOLETE`                     |
 | `130`  | [Reset Distributed](#server-code-130)                          |
 | `133`  | [Room Members](#server-code-133)                               |
 | `134`  | [Add Room Member](#server-code-134)                            |
@@ -324,7 +433,7 @@ server, but it handles the protocol well enough (and can be modified).
 | `139`  | [Room Membership Granted](#server-code-139)                    |
 | `140`  | [Room Membership Revoked](#server-code-140)                    |
 | `141`  | [Enable Room Invitations](#server-code-141)                    |
-| `142`  | [New Password](#server-code-142)                               |
+| `142`  | [Change Password](#server-code-142)                            |
 | `143`  | [Add Room Operator](#server-code-143)                          |
 | `144`  | [Remove Room Operator](#server-code-144)                       |
 | `145`  | [Room Operatorship Granted](#server-code-145)                  |
@@ -334,7 +443,7 @@ server, but it handles the protocol well enough (and can be modified).
 | `150`  | [Join Global Room](#server-code-150)                           |
 | `151`  | [Leave Global Room](#server-code-151)                          |
 | `152`  | [Global Room Message](#server-code-152)                        |
-| `153`  | [Related Searches](#server-code-153) `OBSOLETE`                |
+| `153`  | [Related Search](#server-code-153) `OBSOLETE`                  |
 | `160`  | [Excluded Search Phrases](#server-code-160)                    |
 | `1001` | [Can't Connect To Peer](#server-code-1001)                     |
 | `1003` | [Can't Create Room](#server-code-1003)                         |
@@ -345,7 +454,18 @@ server, but it handles the protocol well enough (and can be modified).
 ### Login
 
 We send this to the server right after the connection has been established.
-Server responds with the greeting message.
+Server responds with the greeting message or a [Login Rejection Reason](#login-rejection-reasons).
+
+There is no mechanism to reset a forgotten password, so account credentials
+should be validated and must be remembered locally. It is unacceptable to
+use randomly generated usernames, as such automated scripting is disallowed
+by the [official server rules](https://www.slsknet.org/news/node/681).
+
+The server uses the major and minor versions to differentiate between
+clients. Numbers are chosen that avoid impersonating clients with reserved
+[Major Versions](#major-versions). Downstream projects have their own rules
+for [Minor Versions](#minor-versions). Experimental clients may use major
+version `177` and any minor version number they choose for each project.
 
 ### Sending Login Example
 
@@ -358,37 +478,35 @@ Server responds with the greeting message.
 
 #### ...continued
 
-| Data      | Version       | Hash Length   | Hash                                                                                              | Minor Version |
-|-----------|---------------|---------------|---------------------------------------------------------------------------------------------------|---------------|
-| **Human** | 160           | 32            | d51c9a7e9353746a6020f9602d452929                                                                  | 1             |
-| **Hex**   | `a0 00 00 00` | `20 00 00 00` | `64 35 31 63 39 61 37 65 39 33 35 33 37 34 36 61 36 30 32 30 66 39 36 30 32 64 34 35 32 39 32 39` | `01 00 00 00` |
+| Data      | Major Version | Checksum Length | Checksum of Username + Password                                                                   | Minor Version |
+|-----------|---------------|-----------------|---------------------------------------------------------------------------------------------------|---------------|
+| **Human** | 177           | 32              | d51c9a7e9353746a6020f9602d452929                                                                  | 1             |
+| **Hex**   | `b1 00 00 00` | `20 00 00 00`   | `64 35 31 63 39 61 37 65 39 33 35 33 37 34 36 61 36 30 32 30 66 39 36 30 32 64 34 35 32 39 32 39` | `01 00 00 00` |
 
 #### Message as Hex Stream
 
 ```
-48 00 00 00 01 00 00 00 08 00 00 00 75 73 65 72 6e 61 6d 65 08 00 00 00 70 61 73 73 77 6f 72 64 a0 00 00 00 20 00
+48 00 00 00 01 00 00 00 08 00 00 00 75 73 65 72 6e 61 6d 65 08 00 00 00 70 61 73 73 77 6f 72 64 b1 00 00 00 20 00
 00 00 64 35 31 63 39 61 37 65 39 33 35 33 37 34 36 61 36 30 32 30 66 39 36 30 32 64 34 35 32 39 32 39 01 00 00 00
 ```
 
 ### Data Order
   - Send
     1.  **string** *username*
-    2.  **string** *password*  
-        A non-empty string is required
-    3.  **uint32** *version number*  
-        `160` for Nicotine+
-    4.  **string** *hash*  
-        MD5 hex digest of concatenated username and password
+    2.  **string** *password*
+    3.  **uint32** *major version*  
+        See [Major Versions](#major-versions)
+    4.  **string** *checksum*  
+        MD5 checksum of concatenated username and password
     5.  **uint32** *minor version*  
-        `0x13000000` for 157 ns 13e, `0x11000000` for 157 ns 13c
+        See [Minor Versions](#minor-versions)
   - Receive
     1.  **bool** *success*
     2.  If *success* is true
-        1.  **string** *greet*  
-            MOTD string
+        1.  **string** *motd*
         2.  **uint32** *own IP address*
-        3.  **string** *hash*  
-            MD5 hex digest of the password string
+        3.  **string** *checksum*  
+            MD5 checksum of the password string
         4.  **bool** *is supporter*  
             If we have donated to Soulseek at some point in the past
     3.  If *success* is false
@@ -439,7 +557,7 @@ given the peer's username.
     1.  **string** *username*
   - Receive
     1.  **string** *username*
-    2.  **ip** *ip*
+    2.  **uint32** *IP address*
     3.  **uint32** *port*
     4.  **uint32** *obfuscation type*  
         See [Obfuscation Types](#obfuscation-types)
@@ -467,18 +585,15 @@ response. As a consequence, stats can be outdated.
     3.  If *exists* is true
         1.  **uint32** *status*  
             See [User Status Codes](#user-status-codes)
-        2.  **uint32** *avgspeed*
-        3.  **uint32** *uploadnum*  
-            Number of uploaded files, previously used for number of downloaded
-            files in old versions of Soulseek. Used to grow indefinitely, but
-            now rolls over after a certain point. The value increments when
-            sending a [SendUploadSpeed](#server-code-121) server message.
-        4.  **uint32** *unknown*
-        5.  **uint32** *files*
-        6.  **uint32** *dirs*
+        2.  **uint32** *upload speed*
+        3.  **uint32** *upload number* `DEPRECATED`
+        4.  **uint32** *unknown* `OBSOLETE`  
+            Value is always `0`
+        5.  **uint32** *number of files*
+        6.  **uint32** *number of folders*
         7.  If *status* is away/online
-            1.  **string** *countrycode*  
-                Uppercase country code
+            1.  **string** *country code* `DEPRECATED`  
+                Uppercase country code (deprecated due to outdated data)
 
 
 ## Server Code 6
@@ -557,10 +672,10 @@ Either we want to say something in the chatroom, or someone else did.
 ### Data Order
 
   - Send
-    1.  **string** *room*
+    1.  **string** *room name*
     2.  **string** *message*
   - Receive
-    1.  **string** *room*
+    1.  **string** *room name*
     2.  **string** *username*
     3.  **string** *message*
 
@@ -593,38 +708,39 @@ Requirements include:
 ### Data Order
 
   - Send
-    1.  **string** *room*
-    2.  **uint32** *private*  
-        If the room doesn't exist, should the new room be private?
+    1.  **string** *room name*
+    2.  **uint32** *room type*  
+        See [Room Types](#room-types). Type of room to create if nonexistent.
   - Receive
-    1.  **string** *room*
+    1.  **string** *room name*
     2.  **uint32** *number of users in room*  
         For private rooms, also contain owner and operators
     3.  Iterate for *number of users*
         1.  **string** *username*
-    4.  **uint32** *number of statuses*
-    5.  Iterate for *number of statuses*
+    4.  **uint32** *number of user statuses*
+    5.  Iterate for *number of user statuses*
         1.  **uint32** *status*
     6.  **uint32** *number of user stats*
     7.  Iterate for *number of user stats*
-        1.  **uint32** *avgspeed*
-        2.  **uint32** *uploadnum*
-        3.  **uint32** *unknown*
-        4.  **uint32** *files*
-        5.  **uint32** *dirs*
-    8.  **uint32** *number of slotsfull*
-    9.  Iterate for *number of slotsfull*
-        1.  **uint32** *slotsfull*  
+        1.  **uint32** *upload speed*
+        2.  **uint32** *upload number* `DEPRECATED`
+        3.  **uint32** *unknown* `OBSOLETE`  
+            Value is always `0`
+        4.  **uint32** *number of files*
+        5.  **uint32** *number of folders*
+    8.  **uint32** *number of slots full*
+    9.  Iterate for *number of slots full*
+        1.  **uint32** *slots full* `OBSOLETE`  
             Boolean value `1` or `0`, see [UploadSlotsFull](#server-code-40)
-    10. **uint32** *number of user countries*
-    11. Iterate for *number of user countries*
-        1.  **string** *countrycode*  
-            Uppercase country code
+    10. **uint32** *number of user country codes*
+    11. Iterate for *number of user country codes*
+        1.  **string** *country code* `DEPRECATED`  
+            Uppercase country code (deprecated due to outdated data)
     12. If private room
         1.  **string** *owner*
         2.  **uint32** *number of operators in room*
         3.  Iterate for *number of operators*
-            1.  **string** *operator*
+            1.  **string** *username*
 
 
 ## Server Code 15
@@ -636,9 +752,9 @@ We send this to the server when we want to leave a room.
 ### Data Order
 
   - Send
-    1.  **string** *room*
+    1.  **string** *room name*
   - Receive
-    1.  **string** *room*
+    1.  **string** *room name*
 
 
 ## Server Code 16
@@ -652,18 +768,19 @@ The server tells us someone has just joined a room we're in.
   - Send
     -   *No Message*
   - Receive
-    1.  **string** *room*
+    1.  **string** *room name*
     2.  **string** *username*
     3.  **uint32** *status*
-    4.  **uint32** *avgspeed*
-    5.  **uint32** *uploadnum*
-    6.  **uint32** *unknown*
-    7.  **uint32** *files*
-    8.  **uint32** *dirs*
-    9.  **uint32** *slotsfull*  
+    4.  **uint32** *upload speed*
+    5.  **uint32** *upload number* `DEPRECATED`
+    6.  **uint32** *unknown* `OBSOLETE`  
+        Value is always `0`
+    7.  **uint32** *number of files*
+    8.  **uint32** *number of folders*
+    9.  **uint32** *slots full* `OBSOLETE`  
         Boolean value `1` or `0`, see [UploadSlotsFull](#server-code-40)
-    10. **string** *countrycode*  
-        Uppercase country code
+    10. **string** *country code* `DEPRECATED`  
+        Uppercase country code (deprecated due to outdated data)
 
 
 ## Server Code 17
@@ -677,7 +794,7 @@ The server tells us someone has just left a room we're in.
   - Send
     -   *No Message*
   - Receive
-    1.  **string** *room*
+    1.  **string** *room name*
     2.  **string** *username*
 
 
@@ -696,13 +813,13 @@ See also: [Peer Connection Message Order](#modern-peer-connection-message-order)
   - Send
     1.  **uint32** *token*
     2.  **string** *username*
-    3.  **string** *type*  
+    3.  **string** *connection type*  
         See [Connection Types](#connection-types)
   - Receive
     1.  **string** *username*
-    2.  **string** *type*  
+    2.  **string** *connection type*  
         See [Connection Types](#connection-types)
-    3.  **ip** *ip*
+    3.  **uint32** *IP address*
     4.  **uint32** *port*
     5.  **uint32** *token*  
         Use this token for [PierceFireWall](#peer-init-code-0)
@@ -724,11 +841,11 @@ Chat phrase sent to someone or received by us in private.
     1.  **string** *username*
     2.  **string** *message*
   - Receive
-    1.  **uint32** *ID*
+    1.  **uint32** *message ID*
     2.  **uint32** *timestamp*
     3.  **string** *username*
     4.  **string** *message*
-    5.  **bool** *new message*  
+    5.  **bool** *is new message*  
         True if message is new, false if message is re-sent (e.g. if recipient was offline)
 
 
@@ -759,8 +876,8 @@ We send this to the server when we search for something in a room.
 
   - Send
     1. **uint32** *token*
-    2. **uint32** *room id*
-    3. **string** *search query*
+    2. **uint32** *room ID*
+    3. **string** *search term*
   - Receive
     -   *No Message*
 
@@ -781,11 +898,11 @@ results.
 
   - Send
     1.  **uint32** *token*
-    2.  **string** *search query*
+    2.  **string** *search term*
   - Receive
     1.  **string** *username*
     2.  **uint32** *token*
-    3.  **string** *search query*
+    3.  **string** *search term*
 
 
 ## Server Code 28
@@ -884,8 +1001,8 @@ share.
 ### Data Order
 
   - Send
-    1.  **uint32** *dirs*
-    2.  **uint32** *files*
+    1.  **uint32** *number of folders*
+    2.  **uint32** *number of files*
   - Receive
     -   *No Message*
 
@@ -894,10 +1011,15 @@ share.
 
 ### GetUserStats
 
-The server sends this to indicate a change in a user's statistics, if we've
-requested to watch the user in [WatchUser](#server-code-5) previously. A user's
-stats can also be requested by sending a [GetUserStats](#server-code-36)
-message to the server, but [WatchUser](#server-code-5) should be used instead.
+The server sends this to indicate a change in a user's stats, if we have
+joined the same chat room. We can also request a user's stats by sending
+the message to the server.
+
+The server increments the value of the upload number attribute when
+receiving a [SendUploadSpeed](#server-code-121) message, and rolls it over
+after a certain point. In old versions of Soulseek, the attribute was
+connected to the [SendDownloadSpeed](#server-code-34) message instead,
+and never rolled over.
 
 ### Data Order
 
@@ -905,11 +1027,12 @@ message to the server, but [WatchUser](#server-code-5) should be used instead.
     1.  **string** *username*
   - Receive
     1.  **string** *username*
-    2.  **uint32** *avgspeed*
-    3.  **uint32** *uploadnum*
-    4.  **uint32** *unknown*
-    5.  **uint32** *files*
-    6.  **uint32** *dirs*
+    2.  **uint32** *upload speed*
+    3.  **uint32** *upload number* `DEPRECATED`  
+    4.  **uint32** *unknown* `OBSOLETE`  
+        Value is always `0`
+    5.  **uint32** *number of files*
+    6.  **uint32** *number of folders*
 
 
 ## Server Code 40
@@ -928,11 +1051,11 @@ grayed out in room user lists.
 ### Data Order
 
   - Send
-    1.  **uint32** *slotsfull*  
+    1.  **uint32** *slots full*  
         Boolean value `1` or `0`
   - Receive
     1.  **string** *username*
-    2.  **uint32** *slotsfull*  
+    2.  **uint32** *slots full*  
         Boolean value `1` or `0`
 
 
@@ -958,19 +1081,17 @@ disconnects us.
 We send this to the server when we search a specific user's shares. The token
 is a number generated by the client and is used to track the search results.
 
-In the past, the server sent us this message for UserSearch requests from other
-users. Today, the server sends a [FileSearch](#server-code-26) message instead.
+The recipient receives the search request in the form of a [FileSearch](#server-code-26)
+message.
 
 ### Data Order
 
   - Send
     1.  **string** *username*
     2.  **uint32** *token*
-    3.  **string** *search query*
-  - Receive `OBSOLETE`
-    1.  **string** *username*
-    2.  **uint32** *token*
-    3.  **string** *search query*
+    3.  **string** *search term*
+  - Receive
+    -   *No Message*
 
 
 ## Server Code 50
@@ -1107,12 +1228,12 @@ with a list of interests.
     1.  **string** *username*
   - Receive
     1.  **string** *username*
-    2.  **uint32** *number of liked interests*
-    3.  Iterate for *number of liked interests*
-        1.  **string** *interest*
-    4.  **uint32** *number of hated interests*
-    5.  Iterate for *number of hated interests*
-        1.  **string** *interest*
+    2.  **uint32** *number of liked items*
+    3.  Iterate for *number of liked items*
+        1.  **string** *item*
+    4.  **uint32** *number of hated items*
+    5.  Iterate for *number of hated items*
+        1.  **string** *item*
 
 
 ## Server Code 58
@@ -1185,7 +1306,7 @@ The server tells us a new room has been added.
   - Send
     -   *No Message*
   - Receive
-    1.  **string** *room*
+    1.  **string** *room name*
 
 
 ## Server Code 63
@@ -1201,7 +1322,7 @@ The server tells us a room has been removed.
   - Send
     -   *No Message*
   - Receive
-    1.  **string** *room*
+    1.  **string** *room name*
 
 
 ## Server Code 64
@@ -1220,7 +1341,7 @@ Requesting the room list yields a response containing the missing rooms.
   - Receive
     1.  **uint32** *number of rooms*
     2.  Iterate for *number of rooms*
-        1.  **string** *room*
+        1.  **string** *room name*
     3.  **uint32** *number of rooms*
     4.  Iterate for *number of rooms*
         1.  **uint32** *number of users in room*
@@ -1254,16 +1375,20 @@ sources.
 
   - Send
     1.  **uint32** *token*
-    2.  **string** *filename*
-    3.  **string** *path*
+    2.  **string** *file path*  
+        See [Reserved Path Specifiers](#reserved-path-specifiers)
+    3.  **string** *folder path*  
+        See [Reserved Path Specifiers](#reserved-path-specifiers)
     4.  **uint64** *file size*
     5.  **uint32** *checksum*
     6.  **uint8** *unknown*
   - Receive
     1.  **string** *username*
     2.  **uint32** *token*
-    3.  **string** *filename*
-    4.  **string** *path*
+    3.  **string** *file path*  
+        See [Reserved Path Specifiers](#reserved-path-specifiers)
+    4.  **string** *folder path*  
+        See [Reserved Path Specifiers](#reserved-path-specifiers)
     5.  **uint64** *file size*
     6.  **uint32** *checksum*
 
@@ -1298,24 +1423,25 @@ We send this to get a global list of all users online.
     1.  **uint32** *number of users in room*
     2.  Iterate for *number of users*
         1.  **string** *username*
-    3.  **uint32** *number of userdata*
-    4.  Iterate for *number of users*
+    3.  **uint32** *number of user statuses*
+    4.  Iterate for *number of user statuses*
         1.  **uint32** *status*
-    5.  **uint32** *number of userdata*
-    6.  Iterate for *number of userdata*
-        1.  **uint32** *avgspeed*
-        2.  **uint32** *uploadnum*
-        3.  **uint32** *unknown*
-        4.  **uint32** *files*
-        5.  **uint32** *dirs*
-    7.  **uint32** *number of slotsfull*
-    8.  Iterate for *number of slotsfull*
-        1.  **uint32** *slotsfull*  
+    5.  **uint32** *number of user stats*
+    6.  Iterate for *number of user stats*
+        1.  **uint32** *upload speed*
+        2.  **uint32** *upload number* `DEPRECATED`
+        3.  **uint32** *unknown* `OBSOLETE`  
+            Value is always `0`
+        4.  **uint32** *number of files*
+        5.  **uint32** *number of folders*
+    7.  **uint32** *number of slots full*
+    8.  Iterate for *number of slots full*
+        1.  **uint32** *slots full* `OBSOLETE`  
             Boolean value `1` or `0`, see [UploadSlotsFull](#server-code-40)
-    9. **uint32** *number of usercountries*
-    10. Iterate for *number of usercountries*
-        1.  **string** *countrycode*  
-            Uppercase country code
+    9. **uint32** *number of user country codes*
+    10. Iterate for *number of user country codes*
+        1.  **string** *country code* `DEPRECATED`  
+            Uppercase country code (deprecated due to outdated data)
 
 
 ## Server Code 68
@@ -1337,7 +1463,7 @@ Server message for tunneling a chat message.
     1.  **string** *username*
     2.  **uint32** *code*
     3.  **uint32** *token*
-    4.  **ip** *ip*
+    4.  **uint32** *IP address*
     5.  **uint32** *port*
     6.  **string** *message*
 
@@ -1365,7 +1491,8 @@ The server sends us a list of privileged users, a.k.a. users who have donated.
 We inform the server if we have a distributed parent or not. If not, the server
 eventually sends us a [PossibleParents](#server-code-102) message with a list
 of possible parents to connect to. If no candidates are found, no such message
-is sent by the server, and we eventually become a branch root.
+is sent by the server, and we eventually become a branch root (i.e. the server
+starts sending us [EmbeddedMessage](#server-code-93) messages).
 
 ### Data Order
 
@@ -1377,16 +1504,16 @@ is sent by the server, and we eventually become a branch root.
 
 ## Server Code 73
 
-### SearchParent
+### ParentIP
 
 **DEPRECATED, sent by Soulseek NS but not SoulseekQt**
 
-We send the IP address of our parent to the server.
+We tell the server the IP address of our parent in the distributed network.
 
 ### Data Order
 
   - Send
-    1.  **ip** *ip*
+    1.  **uint32** *IP address*
   - Receive
     -   *No Message*
 
@@ -1507,18 +1634,29 @@ responds with the remaining time, in seconds.
   - Send
     -   Empty Message
   - Receive
-    1.  **uint32** *time left*
+    1.  **uint32** *seconds*
 
 
 ## Server Code 93
 
 ### EmbeddedMessage
 
-The server sends us an embedded distributed message. The only type of
-distributed message sent at present is [DistribSearch](#distributed-code-3)
-(distributed code 3). If we receive such a message, we are a branch root in
-the distributed network, and we distribute the embedded message (not the
-unpacked distributed message) to our child peers.
+The server sends us an embedded distributed message. The only sent message
+type is [DistribSearch](#distributed-code-3) (distributed code 3). If we
+receive such a message, we are a branch root in the distributed network, and
+we distribute the unpacked message to our child peers.
+
+Note that older SoulseekQt versions incorrectly distributed the whole
+server message instead of the unpacked message, which resulted in other
+client implementations adopting this erroneous behavior. This bug was
+fixed in SoulseekQt in early 2026.
+
+Soulseek NS also distributes [DistribBranchLevel](#distributed-code-4) and
+[DistribBranchRoot](#distributed-code-5) messages, although the server doesn't
+send them, and increments the branch level before distribution. This is
+presumably a side effect of processing embedded messages as regular distributed
+messages, since SoulseekQt doesn't accept messages other than
+[DistribSearch](#distributed-code-3) from the server.
 
 ### Data Order
 
@@ -1556,7 +1694,7 @@ message.
 
 The received list always contains users whose upload speed is higher than our
 own. If we have the highest upload speed on the server, we become a branch
-root, and start receiving [SearchRequest](#server-code-93) messages directly
+root, and start receiving [EmbeddedMessage](#server-code-93) messages directly
 from the server.
 
 ### Data Order
@@ -1567,7 +1705,7 @@ from the server.
     1.  **uint32** *number of parents*
     2.  Iterate for *number of parents*
         1.  **string** *username*
-        2.  **ip** *ip*
+        2.  **uint32** *IP address*
         3.  **uint32** *port*
 
 
@@ -1581,7 +1719,7 @@ We send the server one of our wishlist search queries at each interval.
 
   - Send
     1.  **uint32** *token*
-    2.  **string** *search query*
+    2.  **string** *search term*
   - Receive
     -   *No Message*
 
@@ -1599,7 +1737,7 @@ This interval is almost always 12 minutes, or 2 minutes for privileged users.
   - Send
     -   *No Message*
   - Receive
-    1.  **uint32** *interval*
+    1.  **uint32** *seconds*
 
 
 ## Server Code 110
@@ -1614,7 +1752,7 @@ The server sends us a list of similar users related to our interests.
     -   Empty Message
   - Receive
     1.  **uint32** *number of users*
-    2.  Iterate for *number of user*
+    2.  Iterate for *number of users*
         1.  **string** *username*
         2.  **uint32** *rating*
 
@@ -1635,7 +1773,7 @@ is usually present in the like/dislike list or an existing recommendation list.
     2.  **uint32** *number of recommendations*
     3.  Iterate for *number of recommendations*
         1.  **string** *recommendation*
-        2.  **uint32** *number of recommendations for this recommendation (can be negative)*
+        2.  **int32** *number of recommendations for this recommendation (can be negative)*
 
 
 ## Server Code 112
@@ -1658,7 +1796,7 @@ is usually present in the like/dislike list or recommendation list.
 
 ## Server Code 113
 
-### RoomTickerState
+### RoomTickers
 
 The server returns a list of tickers in a chat room.
 
@@ -1670,16 +1808,16 @@ walls.
   - Send
     -   *No Message*
   - Receive
-    1.  **string** *room*
-    2.  **uint32** *number of users*
-    3.  Iterate for *number of user*
+    1.  **string** *room name*
+    2.  **uint32** *number of tickers*
+    3.  Iterate for *number of tickers*
         1.  **string** *username*
-        2.  **string** *tickers*
+        2.  **string** *message*
 
 
 ## Server Code 114
 
-### RoomTickerAdd
+### RoomTickerAdded
 
 The server sends us a new ticker that was added to a chat room.
 
@@ -1691,14 +1829,14 @@ walls.
   - Send
     -   *No Message*
   - Receive
-    1.  **string** *room*
+    1.  **string** *room name*
     2.  **string** *username*
-    3.  **string** *ticker*
+    3.  **string** *message*
 
 
 ## Server Code 115
 
-### RoomTickerRemove
+### RoomTickerRemoved
 
 The server informs us that a ticker was removed from a chat room.
 
@@ -1710,13 +1848,13 @@ walls.
   - Send
     -   *No Message*
   - Receive
-    1.  **string** *room*
+    1.  **string** *room name*
     2.  **string** *username*
 
 
 ## Server Code 116
 
-### RoomTickerSet
+### SetRoomTicker
 
 We send this to the server when we change our own ticker in a chat room.
 Sending an empty ticker string removes any existing ticker in the room.
@@ -1727,8 +1865,8 @@ walls.
 ### Data Order
 
   - Send
-    1.  **string** *room*
-    2.  **string** *ticker*
+    1.  **string** *room name*
+    2.  **string** *message*
   - Receive
     -   *No Message*
 
@@ -1769,19 +1907,17 @@ We send this to the server to search files shared by users who have joined a
 specific chat room. The token is a number generated by the client and is used
 to track the search results.
 
-In the past, the server sent us this message for RoomSearch requests from other
-users. Today, the server sends a [FileSearch](#server-code-26) message instead.
+Room users receive the search request in the form of a [FileSearch](#server-code-26)
+message.
 
 ### Data Order
 
   - Send
-    1.  **string** *room*
+    1.  **string** *room name*
     2.  **uint32** *token*
-    3.  **string** *search query*
-  - Receive `OBSOLETE`
-    1.  **string** *username*
-    2.  **uint32** *token*
-    3.  **string** *search query*
+    3.  **string** *search term*
+  - Receive
+    -   *No Message*
 
 
 ## Server Code 121
@@ -1867,13 +2003,13 @@ network.
 
 ### BranchLevel
 
-We tell the server what our position is in our branch (xth generation) on the
+We tell the server what our position is in our branch (nth generation) in the
 distributed network.
 
 ### Data Order
 
   - Send
-    1.  **uint32** *branch level*
+    1.  **uint32** *level*
   - Receive
     -   *No Message*
 
@@ -1882,13 +2018,13 @@ distributed network.
 
 ### BranchRoot
 
-We tell the server the username of the root of the branch we're in on the
+We tell the server the username of the root of the branch we're in in the
 distributed network.
 
 ### Data Order
 
   - Send
-    1.  **string** *branch root*
+    1.  **string** *username*
   - Receive
     -   *No Message*
 
@@ -1897,15 +2033,21 @@ distributed network.
 
 ### ChildDepth
 
-**DEPRECATED, sent by Soulseek NS but not SoulseekQt**
+**OBSOLETE, no longer used**
 
-We tell the server the maximum number of generation of children we have on the
-distributed network.
+When we are a branch root in the distributed network, and receive a
+[DistribChildDepth](#distributed-code-7) message from a child peer, we
+increment the depth and send this final value to the server.
+
+This message is obsolete. While Soulseek NS sends the correct value to the
+server, SoulseekQt doesn't implement this message correctly, always sending a
+uint8 value of 1 instead. Presumably, the server has opted to calculate child
+depths on its own, based on branch level/root information sent by peers.
 
 ### Data Order
 
   - Send
-    1.  **uint32** *child depth*
+    1.  **uint32** *depth*
   - Receive
     -   *No Message*
 
@@ -1934,12 +2076,12 @@ room we are in.
 ### Data Order
 
   - Send
-    1.  *No Message*
+    -   *No Message*
   - Receive
-    1.  **string** *room*
+    1.  **string** *room name*
     2.  **uint32** *number of members*
     3.  Iterate for *number of members*
-        1.  **string** *members*
+        1.  **string** *username*
 
 
 ## Server Code 134
@@ -1954,10 +2096,10 @@ The server tells us a member has been added to a private room we are in.
 ### Data Order
 
   - Send
-    1.  **string** *room*
+    1.  **string** *room name*
     2.  **string** *username*
   - Receive
-    1.  **string** *room*
+    1.  **string** *room name*
     2.  **string** *username*
 
 
@@ -1974,10 +2116,10 @@ The server tells us a member has been removed from a private room we are in.
 ### Data Order
 
   - Send
-    1.  **string** *room*
+    1.  **string** *room name*
     2.  **string** *username*
   - Receive
-    1.  **string** *room*
+    1.  **string** *room name*
     2.  **string** *username*
 
 
@@ -1990,7 +2132,7 @@ We send this to the server to cancel our own membership of a private room.
 ### Data Order
 
   - Send
-    1.  **string** *room*
+    1.  **string** *room name*
   - Receive
     -   *No Message*
 
@@ -2004,7 +2146,7 @@ We send this to the server to stop owning a private room.
 ### Data Order
 
   - Send
-    1.  **string** *room*
+    1.  **string** *room name*
   - Receive
     -   *No Message*
 
@@ -2020,9 +2162,9 @@ Unknown purpose
 ### Data Order
 
   - Send
-    1.  **string** *room*
+    1.  **string** *room name*
   - Receive
-    1.  **string** *room*
+    1.  **string** *room name*
 
 
 ## Server Code 139
@@ -2036,7 +2178,7 @@ The server tells us we were added to a private room.
   - Send
     -   *No Message*
   - Receive
-    1.  **string** *room*
+    1.  **string** *room name*
 
 
 ## Server Code 140
@@ -2050,7 +2192,7 @@ The server tells us we were removed from a private room.
   - Send
     -   *No Message*
   - Receive
-    1.  **string** *room*
+    1.  **string** *room name*
 
 
 ## Server Code 141
@@ -2077,9 +2219,9 @@ password changes.
 ### Data Order
 
   - Send
-    1.  **string** *pass*
+    1.  **string** *password*
   - Receive
-    1.  **string** *pass*
+    1.  **string** *password*
 
 
 ## Server Code 143
@@ -2095,10 +2237,10 @@ room we are in.
 ### Data Order
 
   - Send
-    1.  **string** *room*
+    1.  **string** *room name*
     2.  **string** *username*
   - Receive
-    1.  **string** *room*
+    1.  **string** *room name*
     2.  **string** *username*
 
 
@@ -2115,10 +2257,10 @@ private room we are in.
 ### Data Order
 
   - Send
-    1.  **string** *room*
+    1.  **string** *room name*
     2.  **string** *username*
   - Receive
-    1.  **string** *room*
+    1.  **string** *room name*
     2.  **string** *username*
 
 
@@ -2134,7 +2276,7 @@ we are in.
   - Send
     -   *No Message*
   - Receive
-    1.  **string** *room*
+    1.  **string** *room name*
 
 
 ## Server Code 146
@@ -2149,7 +2291,7 @@ we are in.
   - Send
     -   *No Message*
   - Receive
-    1.  **string** *room*
+    1.  **string** *room name*
 
 
 ## Server Code 148
@@ -2163,10 +2305,10 @@ The server sends us a list of operators in a private room we are in.
   - Send
     -   *No Message*
   - Receive
-    1.  **string** *room*
+    1.  **string** *room name*
     2.  **uint32** *number of operators in room*
     3.  Iterate for *number of operators*
-        1.  **string** *operator*
+        1.  **string** *username*
 
 
 ## Server Code 149
@@ -2228,7 +2370,7 @@ feed (every single line written in every public room).
   - Send
     -   *No Message*
   - Receive
-    1.  **string** *room*
+    1.  **string** *room name*
     2.  **string** *username*
     3.  **string** *message*
 
@@ -2244,11 +2386,11 @@ The server returns a list of related search terms for a search query.
 ### Data Order
 
   - Send
-    1.  **string** *query*
+    1.  **string** *search term*
   - Receive
-    1.  **string** *query*
-    2.  **uint32** *number of terms*
-    3.  Iterate for *number of term*
+    1.  **string** *search term*
+    2.  **uint32** *number of related terms*
+    3.  Iterate for *number of related terms*
         1.  **string** *term*
         2.  **uint32** *score*
 
@@ -2292,7 +2434,6 @@ See also: [Peer Connection Message Order](#modern-peer-connection-message-order)
     2.  **string** *username*
   - Receive
     1.  **uint32** *token*
-    2.  **string** *username*
 
 
 ## Server Code 1003
@@ -2311,7 +2452,7 @@ message is sent.
   - Send
     -   *No Message*
   - Receive
-    1.  **string** *room*
+    1.  **string** *room name*
 
 
 # Peer Init Messages
@@ -2428,13 +2569,13 @@ See also: [Peer Connection Message Order](#modern-peer-connection-message-order)
 
   - Send
     1.  **string** *own username*  
-    2.  **string** *type*  
+    2.  **string** *connection type*  
         See [Connection Types](#connection-types)
     3.  **uint32** *token*  
         Value is always `0`
   - Receive
     1.  **string** *remote username*
-    2.  **string** *type*  
+    2.  **string** *connection type*  
         See [Connection Types](#connection-types)
     3.  **uint32** *token*  
         Value is always `0`
@@ -2509,43 +2650,83 @@ A peer responds with a list of shared files after we've sent a
 ### Data Order
 
   - Send
-    1.  Iterate through shares database
-        1.  **data**
-    2. zlib compress
+    1.  **uint32** *number of folders*
+    2.  Iterate *number of folders*
+        1.  **string** *folder path*  
+            See [Reserved Path Specifiers](#reserved-path-specifiers)
+        2.  **uint32** *number of files*
+        3.  Iterate *number of files*
+            1.  **uint8** *code*  
+                Value is always `1`
+            2.  **string** *basename*
+            3.  **uint64** *file size*
+            4.  **string** *file extension* `DEPRECATED`  
+                Always empty in modern clients (historically `mp3` in Soulseek NS)
+            5.  **uint32** *number of attributes*
+            6.  Iterate for *number of attributes*
+                1.  **uint32** *attribute code*  
+                    See [File Attribute Types](#file-attribute-types)
+                2.  **uint32** *attribute value*
+    3.  **uint32** *unknown* `OBSOLETE`  
+        Value is always `0`
+    4.  **uint32** *number of private folders*
+    5.  Iterate *number of private folders*
+        1.  **string** *folder path*  
+            See [Reserved Path Specifiers](#reserved-path-specifiers)
+        2.  **uint32** *number of files*
+        3.  Iterate *number of files*
+            1.  **uint8** *code*  
+                Value is always `1`
+            2.  **string** *basename*
+            3.  **uint64** *file size*
+            4.  **string** *file extension* `DEPRECATED`  
+                Always empty in modern clients (historically `mp3` in Soulseek NS)
+            5.  **uint32** *number of attributes*
+            6.  Iterate for *number of attributes*
+                1.  **uint32** *attribute code*  
+                    See [File Attribute Types](#file-attribute-types)
+                2.  **uint32** *attribute value*
+    6. zlib compress
   - Receive
     1.  zlib decompress
-    2.  **uint32** *number of directories*
-    3.  Iterate *number of directories*
-        1.  **string** *directory*
+    2.  **uint32** *number of folders*
+    3.  Iterate *number of folders*
+        1.  **string** *folder path*  
+            See [Reserved Path Specifiers](#reserved-path-specifiers)
         2.  **uint32** *number of files*
         3.  Iterate *number of files*
             1.  **uint8** *code*  
-                Value is always `1`
-            2.  **string** *filename*
-            3.  **unit64** *file size*
-            4.  **string** *file extension*
-            5.  **uint32** *number of attributes*
-            6.  Iterate for *number of attributes*
-                1.  **uint32** *attribute code*  
-                    See [File Attribute Types](#file-attribute-types)
-                2.  **uint32** *attribute value*
-    4.  **uint32** *unknown*  
-        Official clients always send a value of `0`
-    5.  **uint32** *number of private directories*
-    6.  Iterate *number of private directories*
-        1.  **string** *directory*
-        2.  **uint32** *number of files*
-        3.  Iterate *number of files*
-            1.  **uint8** *code*  
-                Value is always `1`
-            2.  **string** *filename*
+                Reject message if value is `0`
+            2.  **string** *basename*
             3.  **uint64** *file size*
-            4.  **string** *file extension*
+            4.  **string** *file extension* `DEPRECATED`  
+                Always empty in modern clients (historically `mp3` in Soulseek NS)
             5.  **uint32** *number of attributes*
             6.  Iterate for *number of attributes*
                 1.  **uint32** *attribute code*  
                     See [File Attribute Types](#file-attribute-types)
                 2.  **uint32** *attribute value*
+    4.  Optional (not sent by older Nicotine+ versions)
+        1.  **uint32** *unknown* `OBSOLETE`  
+            Value is always `0`
+    5.  Optional (not sent by Soulseek NS)
+        1.  **uint32** *number of private folders*
+        2.  Iterate *number of private folders*
+            1.  **string** *folder path*  
+                See [Reserved Path Specifiers](#reserved-path-specifiers)
+            2.  **uint32** *number of files*
+            3.  Iterate *number of files*
+                1.  **uint8** *code*  
+                    Reject message if value is `0`
+                2.  **string** *basename*
+                3.  **uint64** *file size*
+                4.  **string** *file extension* `DEPRECATED`  
+                    Always empty in modern clients (historically `mp3` in Soulseek NS)
+                5.  **uint32** *number of attributes*
+                6.  Iterate for *number of attributes*
+                    1.  **uint32** *attribute code*  
+                        See [File Attribute Types](#file-attribute-types)
+                    2.  **uint32** *attribute value*
 
 
 ## Peer Code 8
@@ -2561,10 +2742,10 @@ sends this to tell us it is searching for a file.
 
   - Send
     1.  **uint32** *token*
-    2.  **string** *query*
+    2.  **string** *search term*
   - Receive
     1.  **uint32** *token*
-    2.  **string** *query*
+    2.  **string** *search term*
 
 
 ## Peer Code 9
@@ -2584,28 +2765,30 @@ from original [FileSearch](#server-code-26), [UserSearch](#server-code-42) or
     4.  Iterate for *number of results*
         1.  **uint8** *code*  
             Value is always `1`
-        2.  **string** *filename*
+        2.  **string** *file path*  
+            See [Reserved Path Specifiers](#reserved-path-specifiers)
         3.  **uint64** *file size*
-        4.  **string** *file extension*  
-            SoulseekNS requires `mp3` to show attributes
+        4.  **string** *file extension* `DEPRECATED`  
+            Always empty in modern clients (historically `mp3` in Soulseek NS)
         5.  **uint32** *number of attributes*
         6.  Iterate for *number of attributes*
             1.  **uint32** *attribute code*  
                 See [File Attribute Types](#file-attribute-types)
             2.  **uint32** *attribute value*
-    5.  **bool** *slotfree*
-    6.  **uint32** *avgspeed*
-    7.  **uint32** *queue length*
-    8.  **uint32** *unknown*
-        Official clients always send a value of `0`
+    5.  **bool** *slot available*
+    6.  **uint32** *upload speed*
+    7.  **uint32** *number of queued uploads*
+    8.  **uint32** *unknown* `OBSOLETE`  
+        Value is always `0`
     9.  **uint32** *number of privately shared results*
     10. Iterate for *number of privately shared results*
-        1.  **uint8** *code*
+        1.  **uint8** *code*  
             Value is always `1`
-        2.  **string** *filename*
+        2.  **string** *file path*  
+            See [Reserved Path Specifiers](#reserved-path-specifiers)
         3.  **uint64** *file size*
-        4.  **string** *file extension*  
-            SoulseekNS requires `mp3` to show attributes
+        4.  **string** *file extension* `DEPRECATED`  
+            Always empty in modern clients (historically `mp3` in Soulseek NS)
         5.  **uint32** *number of attributes*
         6.  Iterate for *number of attributes*
             1.  **uint32** *attribute code*  
@@ -2618,35 +2801,39 @@ from original [FileSearch](#server-code-26), [UserSearch](#server-code-42) or
     3.  **uint32** *token*
     4.  **uint32** *number of results*
     5.  Iterate for *number of results*
-        1.  **uint8** *code*
-            Value is always `1`
-        2.  **string** *filename*
+        1.  **uint8** *code*  
+            Reject message if value is `0`
+        2.  **string** *file path*  
+            See [Reserved Path Specifiers](#reserved-path-specifiers)
         3.  **uint64** *file size*
-        4.  **string** *file extension*  
-            Always blank from SoulseekQt clients
+        4.  **string** *file extension* `DEPRECATED`  
+            Always empty in modern clients (historically `mp3` in Soulseek NS)
         5.  **uint32** *number of attributes*
         6.  Iterate for *number of attributes*
             1.  **uint32** *attribute code*  
                 See [File Attribute Types](#file-attribute-types)
             2.  **uint32** *attribute value*
-    6.  **bool** *slotfree*
-    7.  **uint32** *avgspeed*
-    8.  **uint32** *queue length*
-    9.  **uint32** *unknown*  
-        Official clients always send a value of `0`
-    10.  **uint32** *number of privately shared results*
-    11.  Iterate for *number of privately shared results*
-         1.  **uint8** *code*  
-             Value is always `1`
-         2.  **string** *filename*
-         3.  **uint64** *file size*
-         4.  **string** *file extension*  
-             Always blank from SoulseekQt clients
-         5.  **uint32** *number of attributes*
-         6.  Iterate for *number of attributes*
-             1.  **uint32** *attribute code*  
-                 See [File Attribute Types](#file-attribute-types)
-             2.  **uint32** *attribute value*
+    6.  **bool** *slot available*
+    7.  **uint32** *upload speed*
+    8.  **uint32** *number of queued uploads*
+    9.  Optional (not sent by older Nicotine+ versions)
+        1.  **uint32** *unknown* `OBSOLETE`  
+            Value is always `0`
+    10. Optional (not sent by Soulseek NS)
+        1.  **uint32** *number of privately shared results*
+        2.  Iterate for *number of privately shared results*
+            1.  **uint8** *code*  
+                Reject message if value is `0`
+            2.  **string** *file path*  
+                See [Reserved Path Specifiers](#reserved-path-specifiers)
+            3.  **uint64** *file size*
+            4.  **string** *file extension* `DEPRECATED`  
+                Always empty in modern clients (historically `mp3` in Soulseek NS)
+            5.  **uint32** *number of attributes*
+            6.  Iterate for *number of attributes*
+                1.  **uint32** *attribute code*  
+                    See [File Attribute Types](#file-attribute-types)
+                2.  **uint32** *attribute value*
 
 
 ## Peer Code 15
@@ -2678,24 +2865,24 @@ A peer responds with this after we've sent a [UserInfoRequest](#peer-code-15).
         2.  **bytes** *picture*
     3.  If *picture* is empty
         1.  **bool** *has picture* **False**
-    4.  **uint32** *totalupl*
-    5.  **uint32** *queuesize*
-    6.  **bool** *slotsfree*  
+    4.  **uint32** *number of upload slots*
+    5.  **uint32** *number of queued uploads*
+    6.  **bool** *slot available*  
         Can immediately upload
     7.  Optional (not sent by SoulseekQt)
-        1.  **uint32** *uploadpermitted*  
+        1.  **uint32** *upload permission*  
             Who can upload anything to us? See [Upload Permissions](#upload-permissions).
   - Receive
     1.  **string** *description*
     2.  **bool** *has picture*
     3.  If has picture
         1.  **bytes** *picture*
-    4.  **uint32** *totalupl*
-    5.  **uint32** *queuesize*
-    6.  **bool** *slotsfree*  
+    4.  **uint32** *number of upload slots*
+    5.  **uint32** *number of queued uploads*
+    6.  **bool** *slot available*  
         Can immediately download
     7.  Optional (not sent by SoulseekQt)
-        1.  **uint32** *uploadpermitted*  
+        1.  **uint32** *upload permission*  
             Who can upload anything to this user? See [Upload Permissions](#upload-permissions).
 
 
@@ -2726,18 +2913,20 @@ after we've sent a [FolderContentsRequest](#peer-code-36).
 
   - Send
     1.  **uint32** *token*
-    2.  **string** *folder*
+    2.  **string** *folder path*  
+        See [Reserved Path Specifiers](#reserved-path-specifiers)
     3.  **uint32** *number of folders*
     4.  Iterate for *number of folders*
-        1.  **string** *dir*
+        1.  **string** *folder path*  
+            See [Reserved Path Specifiers](#reserved-path-specifiers)
         2.  **uint32** *number of files*
         3.  Iterate *number of files*
-            1.  **uint8** *code*
+            1.  **uint8** *code*  
                 Value is always `1`
-            2.  **string** *file*
+            2.  **string** *basename*
             3.  **uint64** *file size*
-            4.  **string** *file extension*  
-                Always blank from SoulseekQt clients
+            4.  **string** *file extension* `DEPRECATED`  
+                Always empty in modern clients (historically `mp3` in Soulseek NS)
             5.  **uint32** *number of attributes*
             6.  Iterate for *number of attributes*
                 1.  **uint32** *attribute code*  
@@ -2747,18 +2936,20 @@ after we've sent a [FolderContentsRequest](#peer-code-36).
   - Receive
     1.  zlib decompress
     2.  **uint32** *token*
-    3.  **string** *folder*
+    3.  **string** *folder path*  
+        See [Reserved Path Specifiers](#reserved-path-specifiers)
     4.  **uint32** *number of folders*
     5.  Iterate for *number of folders*
-        1.  **string** *dir*
+        1.  **string** *folder path*  
+            See [Reserved Path Specifiers](#reserved-path-specifiers)
         2.  **uint32** *number of files*
         3.  Iterate *number of files*
             1.  **uint8** *code*  
-                Value is always `1`
-            2.  **string** *file*
+                Reject message if value is `0`
+            2.  **string** *basename*
             3.  **uint64** *file size*
-            4.  **string** *file extension*  
-                Always blank from SoulseekQt clients
+            4.  **string** *file extension* `DEPRECATED`  
+                Always empty in modern clients (historically `mp3` in Soulseek NS)
             5.  **uint32** *number of attributes*
             6.  Iterate for *number of attributes*
                 1.  **uint32** *attribute code*  
@@ -2780,20 +2971,38 @@ well, but Nicotine+ >= 3.0.3, Museek+ and the official clients use the
 slskd and Seeker still use this method for downloading, so we need to ensure we
 still understand such requests.
 
+If the peer reports a different file size than we originally requested, then
+any partial data that we already downloaded before shall need to be erased in
+order to avoid file corruption. Any discrepancy causes the transfer to either
+fail before it finishes or tailing file data will be lost and its middle may be
+disjointed.
+
+Note that old SoulseekQt clients may report a size of 0 for files larger than
+2 GB, so in that case we have to rely on the cached file size we received when
+we initially added the download. Also note that SoulseekQt and NS clients do
+not automatically react to differing file sizes in the way that Nicotine+ does.
+Carrying a misaligned offset makes failures more likely to transpire later on.
+
+The file size should accurately reflect data currently present on the disk,
+rather than any old value remembered from a prior request or taken from a
+cached listing.
+
 ### Data Order
 
   - Send
     1.  **uint32** *direction*  
         See [Transfer Directions](#transfer-directions)
     2.  **uint32** *token*
-    3.  **string** *filename*
+    3.  **string** *file path*  
+        See [Reserved Path Specifiers](#reserved-path-specifiers)
     4.  If direction == 1 (upload)
         1.  **uint64** *file size*
   - Receive
     1.  **uint32** *direction*  
         See [Transfer Directions](#transfer-directions)
     2.  **uint32** *token*
-    3.  **string** *filename*
+    3.  **string** *file path*  
+        See [Reserved Path Specifiers](#reserved-path-specifiers)
     4.  If direction == 1 (upload)
         1.  **uint64** *file size*
 
@@ -2867,9 +3076,11 @@ We either accept the upload request, or tell the reason for rejecting it.
 ### Data Order
 
   - Send
-    1.  **string** *filename*
+    1.  **string** *file path*  
+        See [Reserved Path Specifiers](#reserved-path-specifiers)
   - Receive
-    1.  **string** *filename*
+    1.  **string** *file path*  
+        See [Reserved Path Specifiers](#reserved-path-specifiers)
 
 
 ## Peer Code 43
@@ -2883,9 +3094,11 @@ send a [TransferRequest](#peer-code-40) to us.
 ### Data Order
 
   - Send
-    1.  **string** *filename*
+    1.  **string** *file path*  
+        See [Reserved Path Specifiers](#reserved-path-specifiers)
   - Receive
-    1.  **string** *filename*
+    1.  **string** *file path*  
+        See [Reserved Path Specifiers](#reserved-path-specifiers)
 
 
 ## Peer Code 44
@@ -2897,10 +3110,12 @@ The peer replies with the upload queue placement of the requested file.
 ### Data Order
 
   - Send
-    1.  **string** *filename*
+    1.  **string** *file path*  
+        See [Reserved Path Specifiers](#reserved-path-specifiers)
     2.  **uint32** *place*
   - Receive
-    1.  **string** *filename*
+    1.  **string** *file path*  
+        See [Reserved Path Specifiers](#reserved-path-specifiers)
     2.  **uint32** *place*
 
 
@@ -2908,17 +3123,24 @@ The peer replies with the upload queue placement of the requested file.
 
 ### UploadFailed
 
-This message is sent whenever a file connection of an active upload closes.
-Soulseek NS clients can also send this message when a file cannot be read.
-The recipient either re-queues the upload (download on their end), or ignores
-the message if the transfer finished.
+This message is sent whenever a file connection of an active upload closes
+abruptly before the transfer has finished, whether due to cancellation, a
+problem while reading file data or any other kind of discrepancy.
+
+The recipient may re-queue the upload (download on their end) to try again
+in the hope that any discrepancies can be figured out later, or they should
+ignore the message if the transfer was cancelled by them intentionally. The
+sender can also provide an [UploadDenied](#peer-code-50) message to reject
+further attempts if a particular reason exists such as a persistent error.
 
 ### Data Order
 
   - Send
-    1.  **string** *filename*
+    1.  **string** *file path*  
+        See [Reserved Path Specifiers](#reserved-path-specifiers)
   - Receive
-    1.  **string** *filename*
+    1.  **string** *file path*  
+        See [Reserved Path Specifiers](#reserved-path-specifiers)
 
 
 ## Peer Code 50
@@ -2926,17 +3148,19 @@ the message if the transfer finished.
 ### UploadDenied
 
 This message is sent to reject [QueueUpload](#peer-code-43) attempts and
-previously queued files. The reason for rejection will appear in the transfer
-list of the recipient.
+previously queued files. The reason for rejection should appear in the
+downloads list of the recipient and they shall abort.
 
 ### Data Order
 
   - Send
-    1.  **string** *filename*
+    1.  **string** *file path*  
+        See [Reserved Path Specifiers](#reserved-path-specifiers)
     2.  **string** *reason*  
         See [Transfer Rejection Reasons](#transfer-rejection-reasons)
   - Receive
-    1.  **string** *filename*
+    1.  **string** *file path*  
+        See [Reserved Path Specifiers](#reserved-path-specifiers)
     2.  **string** *reason*  
         See [Transfer Rejection Reasons](#transfer-rejection-reasons)
 
@@ -2950,9 +3174,11 @@ This message is sent when asking for the upload queue placement of a file.
 ### Data Order
 
   - Send
-    1.  **string** *filename*
+    1.  **string** *file path*  
+        See [Reserved Path Specifiers](#reserved-path-specifiers)
   - Receive
-    1.  **string** *filename*
+    1.  **string** *file path*  
+        See [Reserved Path Specifiers](#reserved-path-specifiers)
 
 
 ## Peer Code 52
@@ -2998,7 +3224,7 @@ messages codes associated with them.
 
 We send this to a peer via a 'F' connection to tell them that we want to start
 uploading a file. The token is the same as the one previously included in the
-[TransferRequest](#peer-code-40) peer message.
+[TransferRequest](#peer-code-40) message.
 
 ### Data Order
 
@@ -3016,9 +3242,24 @@ We send this to the uploading peer at the beginning of a 'F' connection, to
 tell them how many bytes of the file we've previously downloaded. If nothing
 was downloaded, the offset is 0.
 
-Note that Soulseek NS fails to read the size of an incomplete download if more
-than 2 GB of the file has been downloaded, and the download is resumed. In
-consequence, the client sends an invalid file offset of -1.
+The offset is intended for resuming previous file downloads rather than
+downloading specific chunks of a file. Attempting to retrofit such
+functionality is a bad idea for several reasons:
+
+1. The protocol doesn't support hashing of file chunks for verification.
+2. Every download request occupies an upload slot, causing congestion if
+   small chunks are requested from many users at once.
+3. Aborting an incomplete file transfer makes it appear as failed on the
+   uploader's end, resulting in confusion.
+
+Note that Soulseek NS fails to read the size of an incomplete download if
+more than 2 GB of the file has been downloaded, and the download is
+resumed. In consequence, the client sends an invalid file offset of -1.
+
+This message shall only be sent once per each file transmission, and any
+received after the first must be ignored. The downloading peer should
+instead re-queue failed transfers in the normal way, and may need to start
+again from the beginning at offset 0 if another attempt is necessary.
 
 ### Data Order
 
@@ -3050,7 +3291,9 @@ consequence, the client sends an invalid file offset of -1.
     for handling failed transfers.  
     We can use the filesize stored previously to check how much data we expect
     to receive.
-11. Once the transfer is complete, we are free to persist the file to disk.
+11. Once we have received all expected file data, we close the `F` connection.
+    It is always the downloader's responsibility to close the connection to
+    indicate a completed transfer. The uploader must not close it.
 
 
 # Distributed Messages
@@ -3072,11 +3315,11 @@ peer is allowed. In Nicotine+, these messages are defined in slskmessages.py.
 | Code | Message                                               |
 |------|-------------------------------------------------------|
 | `0`  | [Ping](#distributed-code-0) `DEPRECATED`              |
-| `3`  | [Search Request](#distributed-code-3)                 |
+| `3`  | [Search](#distributed-code-3)                         |
 | `4`  | [Branch Level](#distributed-code-4)                   |
 | `5`  | [Branch Root](#distributed-code-5)                    |
-| `7`  | [Child Depth](#distributed-code-7) `DEPRECATED`       |
-| `93` | [Embedded Message](#distributed-code-93)              |
+| `7`  | [Child Depth](#distributed-code-7) `OBSOLETE`         |
+| `93` | [Embedded Message](#distributed-code-93) `DEPRECATED` |
 
 
 ## Distributed Code 0
@@ -3085,7 +3328,7 @@ peer is allowed. In Nicotine+, these messages are defined in slskmessages.py.
 
 **DEPRECATED, sent by Soulseek NS but not SoulseekQt**
 
-We ping distributed children every 60 seconds.
+We ping our parent and children every minute.
 
 ### Data Order
 
@@ -3099,40 +3342,54 @@ We ping distributed children every 60 seconds.
 
 ### DistribSearch
 
-Search request that arrives through the distributed network. We transmit the
-search request to our child peers.
+Search request that arrives through the distributed network. We distribute the
+raw message (including unknown message attributes) to our child peers.
+
+The first potential parent that sends us a search request in addition to branch
+root/level information becomes our actual parent Some clients, such as
+Soulseek NS and earlier Nicotine+ versions, adopt a parent as soon as it sends
+the branch root/level information instead.
+
+Identifier is always the code point of ASCII character 1 (49). We reject
+messages that use any other value.
 
 ### Data Order
 
   - Send
-    1.  **uint32** *unknown*
-    2.  **string** *username*
-    3.  **uint32** *token*
-    4.  **string** *query*
+    -   *Raw Message*
   - Receive
-    1.  **uint32** *unknown*
+    1.  **uint32** *identifier*  
+        Value is always the code point of ASCII character 1 (`49`)
     2.  **string** *username*
     3.  **uint32** *token*
-    4.  **string** *query*
+    4.  **string** *search term*
 
 
 ## Distributed Code 4
 
 ### DistribBranchLevel
 
-We tell our distributed children what our position is in our branch (xth
-generation) on the distributed network.
+We tell our distributed children what our position is in our branch (nth
+generation) in the distributed network. Our branch level is the branch
+level from our parent incremented by one. If we are a branch root (i.e. the
+server sends us [EmbeddedMessage](#server-code-93) messages), our branch level
+is 0 instead.
+
+When connecting to potential parents, they send us this message. We record
+the information, and adopt the first parent that sends us a [DistribSearch](#distributed-code-3)
+message in addition to branch root/level information.
 
 If we receive a branch level of 0 from a parent, we should mark the parent as
-our branch root, since they won't send a [DistribBranchRoot](#distributed-code-5)
+our branch root. Due to incorrect behavior in older client versions, they
+aren't guaranteed to send a separate [DistribBranchRoot](#distributed-code-5)
 message in this case.
 
 ### Data Order
 
   - Send
-    1.  **int32** *branch level*
+    1.  **int32** *level*
   - Receive
-    1.  **int32** *branch level*
+    1.  **int32** *level*
 
 
 ## Distributed Code 5
@@ -3140,52 +3397,68 @@ message in this case.
 ### DistribBranchRoot
 
 We tell our distributed children the username of the root of the branch we're
-in on the distributed network.
+in in the distributed network. If we are the branch root (i.e. the server sends
+us [EmbeddedMessage](#server-code-93) messages), we send our own username.
 
-This message should not be sent when we're the branch root.
+When connecting to potential parents, they send us this message. We record
+the information, and adopt the first parent that sends us a [DistribSearch](#distributed-code-3)
+message in addition to branch root/level information.
+
+Note that SoulseekQt used to not send this message when becoming a branch root.
+This behavior was corrected in early 2026. We should always send the message
+regardless of our status in the distributed network.
 
 ### Data Order
 
   - Send
-    1.  **string** *branch root*
+    1.  **string** *username*
   - Receive
-    1.  **string** *branch root*
+    1.  **string** *username*
 
 
 ## Distributed Code 7
 
 ### DistribChildDepth
 
-**DEPRECATED, sent by Soulseek NS but not SoulseekQt**
+**OBSOLETE, no longer used**
 
-We tell our distributed parent the maximum number of generation of children we
-have on the distributed network.
+When adopting a new parent, we send them this message with a child depth of
+zero. Our parent increments the depth, sends the message to their parent,
+who does the same, until it reaches the branch root, who sends the final child
+depth to the server in the form of a [ChildDepth](#server-code-129) message.
+
+This message is obsolete, since SoulseekQt doesn't send it. Presumably, the
+server has opted to calculate child depths on its own, based on branch
+level/root information sent by peers.
 
 ### Data Order
 
   - Send
-    1.  **uint32** *child depth*
+    1.  **uint32** *depth*
   - Receive
-    1.  **uint32** *child depth*
+    1.  **uint32** *depth*
 
 
 ## Distributed Code 93
 
 ### DistribEmbeddedMessage
 
-A branch root sends us an embedded distributed message. We unpack the
-distributed message and distribute it to our child peers.
+**DEPRECATED, accidentally sent by older SoulseekQt versions**
 
-The only type of distributed message sent at present is [DistribSearch](#distributed-code-3)
-(distributed code 3).
+A branch root sends us an embedded distributed message. When the embedded
+message type is [DistribSearch](#distributed-code-3) (distributed code 3), we
+unpack and distribute the raw message to our child peers. All other message
+types are unsupported and ignored.
+
+Note that older SoulseekQt versions incorrectly distributed this message
+instead of the unpacked message, which resulted in other client
+implementations adopting this erroneous behavior. This bug was fixed in
+SoulseekQt in early 2026.
 
 ### Data Order
 
   - Send
-    1.  **uint8** *distributed code*  
-        See [Distributed Message Codes](#distributed-message-codes)
-    2.  **bytes** *distributed message*  
-        Raw message associated with distributed code
+    -   *No Message*
   - Receive
     1.  **uint8** *distributed code*  
         See [Distributed Message Codes](#distributed-message-codes)
@@ -3197,7 +3470,8 @@ The only type of distributed message sent at present is [DistribSearch](#distrib
 
 This documentation exists thanks to efforts from the following projects:
 
- - Nicotine+ (Hyriand, daelstorm, mathiascode)
+ - Nicotine+ (Hyriand, daelstorm, mathiascode, slook)
+ - aioslsk (JurgenR)
  - slskd (jpdillingham)
  - Museek+ (lbponey)
  - SoleSeek (BriEnigma)

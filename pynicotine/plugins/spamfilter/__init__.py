@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2020-2023 Nicotine+ Contributors
+# SPDX-FileCopyrightText: 2020-2026 Nicotine+ Contributors
 # SPDX-FileCopyrightText: 2009 daelstorm <daelstorm@gmail.com>
 # SPDX-FileCopyrightText: 2009 quinox <quinox@users.sf.net>
 # SPDX-License-Identifier: GPL-3.0-or-later
@@ -22,18 +22,22 @@ class Plugin(BasePlugin):
         self.metasettings = {
             "minlength": {
                 "description": "The minimum length of a line before it's considered as ASCII spam",
+                "group": "Spam Thresholds",
                 "type": "integer"
             },
             "maxdiffcharacters": {
                 "description": "The maximum number of different characters that is still considered ASCII spam",
+                "group": "Spam Thresholds",
                 "type": "integer"
             },
             "maxlength": {
                 "description": "The maximum length of a line before it's considered as spam.",
+                "group": "Spam Thresholds",
                 "type": "integer"
             },
             "badprivatephrases": {
                 "description": "Filter chat messages containing phrase:",
+                "group": "Filtered Phrases",
                 "type": "list string"
             }
         }
@@ -44,26 +48,26 @@ class Plugin(BasePlugin):
                  "before it's considered ASCII spam.",
                  (self.settings["minlength"], self.settings["maxdiffcharacters"]))
 
-    def check_phrases(self, user, line):
+    def check_phrases(self, user, message):
 
         for phrase in self.settings["badprivatephrases"]:
-            if line.lower().find(phrase) > -1:
-                self.log("Blocked spam from %s: %s", (user, line))
+            if message.lower().find(phrase.lower()) > -1:
+                self.log("Blocked spam from %s: %s", (user, message))
                 return returncode["zap"]
 
         return None
 
-    def incoming_public_chat_event(self, room, user, line):
+    def incoming_public_chat_event(self, room, user, message):
 
-        if len(line) >= self.settings["minlength"] and len(set(line)) < self.settings["maxdiffcharacters"]:
+        if len(message) >= self.settings["minlength"] and len(set(message)) < self.settings["maxdiffcharacters"]:
             self.log('Filtered ASCII spam from "%s" in room "%s"', (user, room))
             return returncode["zap"]
 
-        if len(line) > self.settings["maxlength"]:
-            self.log('Filtered really long line (%s characters) from "%s" in room "%s"', (len(line), user, room))
+        if len(message) > self.settings["maxlength"]:
+            self.log('Filtered really long line (%s characters) from "%s" in room "%s"', (len(message), user, room))
             return returncode["zap"]
 
-        return self.check_phrases(user, line)
+        return self.check_phrases(user, message)
 
-    def incoming_private_chat_event(self, user, line):
-        return self.check_phrases(user, line)
+    def incoming_private_chat_event(self, user, message):
+        return self.check_phrases(user, message)

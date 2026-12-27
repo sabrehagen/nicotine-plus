@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2022-2025 Nicotine+ Contributors
+# SPDX-FileCopyrightText: 2022-2026 Nicotine+ Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import os
@@ -35,14 +35,13 @@ class ChatHistory(Dialog):
         ) = ui.load(scope=self, path="dialogs/chathistory.ui")
 
         super().__init__(
-            parent=application.window,
+            application=application,
             content_box=self.container,
             show_callback=self.on_show,
             title=_("Chat History"),
             width=960,
             height=700
         )
-        application.add_window(self.widget)
 
         self.list_view = TreeView(
             application.window, parent=self.list_container, activate_row_callback=self.on_show_user,
@@ -80,8 +79,8 @@ class ChatHistory(Dialog):
             ("#" + _("Delete Chat Log…"), self.on_delete_chat_log)
         )
 
+        Accelerator("Escape", self.widget, self.on_escape_accelerator)
         Accelerator("<Primary>f", self.widget, self.on_search_accelerator)
-        Accelerator("Down", self.search_entry, self.on_focus_list_view_accelerator)
 
         self.load_users()
 
@@ -100,12 +99,11 @@ class ChatHistory(Dialog):
         super().destroy()
 
     def server_login(self, msg):
-        if msg.success and self.is_visible():
+        if msg.success:
             self.update_user_statuses()
 
     def server_disconnect(self, *_args):
-        if self.is_visible():
-            self.update_user_statuses()
+        self.update_user_statuses()
 
     @staticmethod
     def load_user(file_path):
@@ -219,18 +217,21 @@ class ChatHistory(Dialog):
             int(timestamp)
         ], select_row=False)
 
-        if self.is_visible():
-            self.set_user_status_icon(username, iterator)
+        self.set_user_status_icon(username, iterator)
 
         if not self.list_container.get_visible():
             self.list_container.set_visible(True)
 
     def set_user_status_icon(self, username, iterator):
 
+        if not self.is_visible():
+            return
+
         # We don't watch all historic users for status updates due to
         # the amount of server traffic a large history would generate
         if username in core.privatechat.users:
-            status_icon_name = USER_STATUS_ICON_NAMES[core.users.statuses.get(username, UserStatus.OFFLINE)]
+            status = core.users.statuses.get(username, UserStatus.OFFLINE)
+            status_icon_name = USER_STATUS_ICON_NAMES.get(status, "")
         else:
             status_icon_name = ""  # Blank icon to indicate chat tab closed
 
@@ -239,13 +240,16 @@ class ChatHistory(Dialog):
 
     def update_user_statuses(self):
 
+        if not self.is_visible():
+            return
+
         for iterator in self.list_view.iterators.values():
             username = self.list_view.get_row_value(iterator, "user")
             self.set_user_status_icon(username, iterator)
 
     def user_status(self, msg):
 
-        username = msg.user
+        username = msg.username
         iterator = self.list_view.iterators.get(username)
 
         if iterator is None:
@@ -275,7 +279,7 @@ class ChatHistory(Dialog):
     def on_message_user(self, *_args):
 
         EntryDialog(
-            parent=self,
+            application=self.application,
             title=_("Message User"),
             message=_("Enter the name of the user you want to message:"),
             action_button_label=_("_Add"),
@@ -293,7 +297,7 @@ class ChatHistory(Dialog):
             username = self.list_view.get_row_value(iterator, "user")
 
             OptionDialog(
-                parent=self.parent,
+                application=self.application,
                 title=_("Delete Logged Messages?"),
                 message=_("Do you really want to permanently delete all logged messages for this user?"),
                 buttons=[
@@ -306,19 +310,19 @@ class ChatHistory(Dialog):
             ).present()
             return
 
+    def on_escape_accelerator(self, *_args):
+        """Escape - Focus list view."""
+
+        if not self.list_container.get_visible() or self.list_view.has_focus():
+            return False
+
+        self.list_view.grab_focus()
+        return True
+
     def on_search_accelerator(self, *_args):
         """Ctrl+F - Search users."""
 
         self.search_entry.grab_focus()
-        return True
-
-    def on_focus_list_view_accelerator(self, *_args):
-        """Down - Focus list view."""
-
-        if not self.list_container.get_visible():
-            return False
-
-        self.list_view.grab_focus()
         return True
 
     def on_show(self, *_args):

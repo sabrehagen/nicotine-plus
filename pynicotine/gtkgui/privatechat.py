@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2020-2025 Nicotine+ Contributors
+# SPDX-FileCopyrightText: 2020-2026 Nicotine+ Contributors
 # SPDX-FileCopyrightText: 2016-2017 Michael Labouebe <gfarmerfr@free.fr>
 # SPDX-FileCopyrightText: 2008-2011 quinox <quinox@users.sf.net>
 # SPDX-FileCopyrightText: 2007 gallows <g4ll0ws@gmail.com>
@@ -12,18 +12,20 @@ from pynicotine.config import config
 from pynicotine.core import core
 from pynicotine.events import events
 from pynicotine.gtkgui.application import GTK_API_VERSION
-from pynicotine.gtkgui.popovers.chatcommandhelp import ChatCommandHelp
+from pynicotine.gtkgui.popovers.commandhelp import CommandHelp
 from pynicotine.gtkgui.widgets import ui
 from pynicotine.gtkgui.widgets.combobox import ComboBox
 from pynicotine.gtkgui.widgets.iconnotebook import IconNotebook
 from pynicotine.gtkgui.widgets.popupmenu import PopupMenu
 from pynicotine.gtkgui.widgets.popupmenu import UserPopupMenu
 from pynicotine.gtkgui.widgets.dialogs import OptionDialog
-from pynicotine.gtkgui.widgets.textentry import ChatEntry
+from pynicotine.gtkgui.widgets.textentry import MessageEntry
 from pynicotine.gtkgui.widgets.textentry import TextSearchBar
 from pynicotine.gtkgui.widgets.textview import ChatView
 from pynicotine.gtkgui.widgets.theme import add_css_class
 from pynicotine.logfacility import log
+from pynicotine.slskmessages import MentionType
+from pynicotine.slskmessages import MessageType
 from pynicotine.slskmessages import UserStatus
 
 
@@ -46,17 +48,21 @@ class PrivateChats(IconNotebook):
         self.toolbar_end_content = window.private_end
         self.toolbar_default_widget = window.private_entry
 
-        self.chat_entry = ChatEntry(
-            window.application, send_message_callback=core.privatechat.send_message,
+        self.message_entry = MessageEntry(
+            window.application,
             command_callback=core.pluginhandler.trigger_private_chat_command_event,
-            enable_spell_check=config.sections["ui"]["spellcheck"]
+            send_message_callback=core.privatechat.send_message,
+            enable_spell_check=config.sections["ui"]["spellcheck"],
+            enable_tab_completion=config.sections["words"]["tab"],
+            enable_completion_popup=config.sections["words"]["dropdown"],
+            min_completion_key_length=config.sections["words"]["characters"]
         )
         self.username_combobox = ComboBox(
             container=window.private_entry_container, has_entry=True, has_dropdown=False,
             entry=window.private_entry, visible=True
         )
         self.command_help = None
-        self.highlighted_users = []
+        self.highlighted_users = {}
 
         for event_name, callback in (
             ("clear-private-messages", self.clear_messages),
@@ -87,7 +93,7 @@ class PrivateChats(IconNotebook):
 
     def destroy(self):
 
-        self.chat_entry.destroy()
+        self.message_entry.destroy()
         self.username_combobox.destroy()
 
         if self.command_help is not None:
@@ -120,26 +126,26 @@ class PrivateChats(IconNotebook):
 
         tab_order = {}
 
-        for user, tab in self.pages.items():
+        for username, tab in self.pages.items():
             tab_position = self.page_num(tab.container)
-            tab_order[tab_position] = user
+            tab_order[tab_position] = username
 
-        config.sections["privatechat"]["users"] = [user for tab_index, user in sorted(tab_order.items())]
+        config.sections["privatechat"]["users"] = [username for tab_index, username in sorted(tab_order.items())]
 
     def on_switch_chat(self, _notebook, page, _page_num):
 
         if self.window.current_page_id != self.window.private_page.id:
             return
 
-        for user, tab in self.pages.items():
+        for username, tab in self.pages.items():
             if tab.container != page:
                 continue
 
-            self.chat_entry.set_parent(user, tab.chat_entry_container, tab.chat_view)
+            self.message_entry.set_parent(tab.message_entry_container, tab.chat_view, username)
             tab.update_room_user_completions()
 
             if self.command_help is None:
-                self.command_help = ChatCommandHelp(window=self.window, interface="private_chat")
+                self.command_help = CommandHelp(window=self.window, interface="private_chat")
 
             self.command_help.set_menu_button(tab.help_button)
 
@@ -147,7 +153,7 @@ class PrivateChats(IconNotebook):
                 tab.load()
 
             # Remove highlight if selected tab belongs to a user in the list of highlights
-            self.unhighlight_user(user)
+            self.unhighlight_user(username)
             break
 
     def on_get_private_chat(self, *_args):
@@ -160,9 +166,9 @@ class PrivateChats(IconNotebook):
         self.window.private_entry.set_text("")
         core.privatechat.show_user(username)
 
-    def clear_messages(self, user):
+    def clear_messages(self, username):
 
-        page = self.pages.get(user)
+        page = self.pages.get(username)
 
         if page is not None:
             page.chat_view.clear()
@@ -174,89 +180,90 @@ class PrivateChats(IconNotebook):
 
         page = self.get_current_page()
 
-        for user, tab in self.pages.items():
+        for username, tab in self.pages.items():
             if tab.container == page:
                 # Remove highlight
-                self.unhighlight_user(user)
+                self.unhighlight_user(username)
                 break
 
     def user_status(self, msg):
 
-        page = self.pages.get(msg.user)
+        username = msg.username
+        page = self.pages.get(username)
 
         if page is not None:
-            self.set_user_status(page.container, msg.user, msg.status)
-            page.chat_view.update_user_tag(msg.user)
+            self.set_user_status(page.container, username, msg.status)
+            page.chat_view.update_user_tag(username)
 
-        if msg.user == core.users.login_username:
+        if username == core.users.login_username:
             for page in self.pages.values():
                 # We've enabled/disabled away mode, update our username color in all chats
-                page.chat_view.update_user_tag(msg.user)
+                page.chat_view.update_user_tag(username)
 
-    def show_user(self, user, switch_page=True, remembered=False):
+    def show_user(self, username, switch_page=True, remembered=False):
 
-        if user not in self.pages:
-            self.pages[user] = page = PrivateChat(self, user)
+        if username not in self.pages:
+            self.pages[username] = page = PrivateChat(self, username)
             tab_position = -1 if remembered else 0
 
             self.insert_page(
-                page.container, user, focus_callback=page.on_focus, close_callback=page.on_close, user=user,
-                position=tab_position
+                page.container, username, focus_callback=page.on_focus, close_callback=page.on_close,
+                username=username, position=tab_position
             )
             page.set_label(self.get_tab_label_inner(page.container))
 
         if switch_page:
-            self.set_current_page(self.pages[user].container)
+            self.set_current_page(self.pages[username].container)
             self.window.change_main_page(self.window.private_page)
 
-    def remove_user(self, user):
+    def remove_user(self, username):
 
-        page = self.pages.get(user)
+        page = self.pages.get(username)
 
         if page is None:
             return
 
         if page.container == self.get_current_page():
-            self.chat_entry.set_parent(None)
+            self.message_entry.set_parent(None)
 
             if self.command_help is not None:
                 self.command_help.set_menu_button(None)
 
         page.clear()
-        self.remove_page(page.container, page_args=(user,))
-        del self.pages[user]
+        self.remove_page(page.container, page_args=(username,))
+        del self.pages[username]
         page.destroy()
 
-        self.chat_entry.clear_unsent_message(user)
+        self.message_entry.clear_unsent_message(username)
 
-    def highlight_user(self, user):
+    def highlight_user(self, username, mention_type, mention_keyword):
 
-        if not user or user in self.highlighted_users:
+        if not username:
             return
 
-        self.highlighted_users.append(user)
+        self.highlighted_users[username] = (mention_type, mention_keyword)
         self.window.update_title()
         self.window.application.tray_icon.update()
 
-    def unhighlight_user(self, user):
+    def unhighlight_user(self, username):
 
-        if user not in self.highlighted_users:
+        if username not in self.highlighted_users:
             return
 
-        self.highlighted_users.remove(user)
+        del self.highlighted_users[username]
         self.window.update_title()
         self.window.application.tray_icon.update()
 
-    def echo_private_message(self, user, text, message_type):
+    def echo_private_message(self, username, text, message_type):
 
-        page = self.pages.get(user)
+        page = self.pages.get(username)
 
         if page is not None:
             page.echo_private_message(text, message_type)
 
     def message_user(self, msg, **_unused):
 
-        page = self.pages.get(msg.user)
+        page = self.pages.get(msg.username)
 
         if page is not None:
             page.message_user(msg)
@@ -265,6 +272,11 @@ class PrivateChats(IconNotebook):
 
         page = self.get_current_page()
 
+        self.message_entry.set_tab_completion_enabled(config.sections["words"]["tab"])
+        self.message_entry.set_completion_popup_enabled(
+            config.sections["words"]["dropdown"], config.sections["words"]["characters"]
+        )
+
         for tab in self.pages.values():
             if tab.container == page:
                 tab.update_completions(completions)
@@ -272,7 +284,7 @@ class PrivateChats(IconNotebook):
 
     def update_widgets(self):
 
-        self.chat_entry.set_spell_check_enabled(config.sections["ui"]["spellcheck"])
+        self.message_entry.set_spell_check_enabled(config.sections["ui"]["spellcheck"])
 
         for tab in self.pages.values():
             tab.toggle_chat_buttons()
@@ -284,7 +296,7 @@ class PrivateChats(IconNotebook):
             return
 
         page = self.get_current_page()
-        self.chat_entry.set_sensitive(True)
+        self.message_entry.set_sensitive(True)
 
         for tab in self.pages.values():
             if tab.container == page:
@@ -293,27 +305,27 @@ class PrivateChats(IconNotebook):
 
     def server_disconnect(self, *_args):
 
-        self.chat_entry.set_sensitive(False)
+        self.message_entry.set_sensitive(False)
 
-        for user, page in self.pages.items():
+        for username, page in self.pages.items():
             page.server_disconnect()
-            self.set_user_status(page.container, user, UserStatus.OFFLINE)
+            self.set_user_status(page.container, username, UserStatus.OFFLINE)
 
 
 class PrivateChat:
 
-    def __init__(self, chats, user):
+    def __init__(self, chats, username):
 
         (
-            self.chat_entry_container,
             self.chat_view_container,
             self.container,
             self.help_button,
             self.log_toggle,
+            self.message_entry_container,
             self.search_bar
         ) = ui.load(scope=self, path="privatechat.ui")
 
-        self.user = user
+        self.username = username
         self.chats = chats
         self.window = chats.window
 
@@ -321,7 +333,7 @@ class PrivateChat:
         self.offline_message = False
 
         self.chat_view = ChatView(
-            self.chat_view_container, chat_entry=self.chats.chat_entry, editable=False,
+            self.chat_view_container, message_entry=self.chats.message_entry, editable=False,
             horizontal_margin=10, vertical_margin=5, pixels_below_lines=2,
             username_event=self.username_event
         )
@@ -329,11 +341,11 @@ class PrivateChat:
         # Text Search
         self.search_bar = TextSearchBar(
             self.chat_view.widget, self.search_bar,
-            controller_widget=self.container, focus_widget=self.chats.chat_entry,
+            controller_widget=self.container, focus_widget=self.chats.message_entry,
             placeholder_text=_("Search chat log…")
         )
 
-        self.log_toggle.set_active(user in config.sections["logging"]["private_chats"])
+        self.log_toggle.set_active(username in config.sections["logging"]["private_chats"])
         self.toggle_chat_buttons()
 
         if GTK_API_VERSION >= 4:
@@ -342,10 +354,10 @@ class PrivateChat:
 
         self.popup_menu_user_chat = UserPopupMenu(
             self.window.application, parent=self.chat_view.widget, connect_events=False,
-            username=user, tab_name="privatechat"
+            username=username, tab_name="privatechat"
         )
         self.popup_menu_user_tab = UserPopupMenu(
-            self.window.application, callback=self.on_popup_menu_user, username=user,
+            self.window.application, callback=self.on_popup_menu_user, username=username,
             tab_name="privatechat"
         )
 
@@ -398,7 +410,7 @@ class PrivateChat:
 
         log_lines = log.read_log(
             folder_path=log.private_chat_folder_path,
-            basename=self.user,
+            basename=self.username,
             num_lines=config.sections["logging"]["readprivatelines"]
         )
 
@@ -413,7 +425,7 @@ class PrivateChat:
 
     def clear(self):
         self.chat_view.clear()
-        self.chats.unhighlight_user(self.user)
+        self.chats.unhighlight_user(self.username)
 
     def destroy(self):
 
@@ -443,18 +455,18 @@ class PrivateChat:
     def on_log_toggled(self, *_args):
 
         if not self.log_toggle.get_active():
-            if self.user in config.sections["logging"]["private_chats"]:
-                config.sections["logging"]["private_chats"].remove(self.user)
+            if self.username in config.sections["logging"]["private_chats"]:
+                config.sections["logging"]["private_chats"].remove(self.username)
             return
 
-        if self.user not in config.sections["logging"]["private_chats"]:
-            config.sections["logging"]["private_chats"].append(self.user)
+        if self.username not in config.sections["logging"]["private_chats"]:
+            config.sections["logging"]["private_chats"].append(self.username)
 
     def on_find_chat_log(self, *_args):
         self.search_bar.set_visible(True)
 
     def on_view_chat_log(self, *_args):
-        log.open_log(log.private_chat_folder_path, self.user)
+        log.open_log(log.private_chat_folder_path, self.username)
 
     def on_delete_chat_log_response(self, *_args):
 
@@ -462,15 +474,15 @@ class PrivateChat:
             # Tab was closed
             return
 
-        log.delete_log(log.private_chat_folder_path, self.user)
-        self.chats.window.application.chat_history.remove_user(self.user)
-        self.chats.username_combobox.remove_id(self.user)
+        log.delete_log(log.private_chat_folder_path, self.username)
+        self.chats.window.application.chat_history.remove_user(self.username)
+        self.chats.username_combobox.remove_id(self.username)
         self.chat_view.clear()
 
     def on_delete_chat_log(self, *_args):
 
         OptionDialog(
-            parent=self.window,
+            application=self.window.application,
             title=_("Delete Logged Messages?"),
             message=_("Do you really want to permanently delete all logged messages for this user?"),
             buttons=[
@@ -483,33 +495,18 @@ class PrivateChat:
 
     def _show_notification(self, text, mention_type, mention_keyword):
 
-        is_buddy = (self.user in core.buddies.users)
+        is_buddy = (self.username in core.buddies.users)
 
-        self.chats.request_tab_changed(self.container, is_important=is_buddy or mention_type is not None)
+        self.chats.request_tab_changed(self.container, is_important=is_buddy or mention_type != MentionType.NONE)
 
-        if mention_type == "self":
-            log.add(_("%(user)s mentioned you in a private message") % {"user": self.user})
+        if mention_type == MentionType.SELF:
+            log.add(_("%(user)s mentioned you in a private message") % {"user": self.username})
 
-            if config.sections["notifications"]["notification_popup_private_mention"]:
-                core.notifications.show_private_chat_notification(
-                    self.user, text,
-                    title=_("Mentioned by %(user)s in Private") % {"user": self.user}
-                )
-
-        elif mention_type == "keyword":
+        elif mention_type == MentionType.KEYWORD:
             log.add(_("Keyword %(keyword)s mentioned by %(user)s in private") % {
                 "keyword": mention_keyword,
-                "user": self.user
+                "user": self.username
             })
-
-            if config.sections["notifications"]["notification_popup_private_mention"]:
-                core.notifications.show_private_chat_notification(
-                    self.user, text,
-                    title=_("Keyword %(keyword)s Mentioned by %(user)s in Private") % {
-                        "keyword": mention_keyword,
-                        "user": self.user
-                    }
-                )
 
         if (self.chats.get_current_page() == self.container
                 and self.window.current_page_id == self.window.private_page.id and self.window.is_active()):
@@ -517,12 +514,30 @@ class PrivateChat:
             return
 
         # Update tray icon and show urgency hint
-        self.chats.highlight_user(self.user)
+        self.chats.highlight_user(self.username, mention_type, mention_keyword)
 
-        if mention_type is None and config.sections["notifications"]["notification_popup_private_message"]:
+        if config.sections["notifications"]["notification_popup_private_mention"]:
+            if mention_type == MentionType.SELF:
+                core.notifications.show_private_chat_notification(
+                    self.username, text,
+                    title=_("Mentioned by %(user)s in Private") % {"user": self.username}
+                )
+                return
+
+            if mention_type == MentionType.KEYWORD:
+                core.notifications.show_private_chat_notification(
+                    self.username, text,
+                    title=_("Keyword %(keyword)s Mentioned by %(user)s in Private") % {
+                        "keyword": mention_keyword,
+                        "user": self.username
+                    }
+                )
+                return
+
+        if config.sections["notifications"]["notification_popup_private_message"]:
             core.notifications.show_private_chat_notification(
-                self.user, text,
-                title=_("Private Message from %(user)s") % {"user": self.user}
+                self.username, text,
+                title=_("Private Message from %(user)s") % {"user": self.username}
             )
 
     def message_user(self, msg):
@@ -533,7 +548,7 @@ class PrivateChat:
         mention_type = msg.mention_type
         mention_keyword = msg.mention_keyword
 
-        username = msg.user
+        username = msg.username
         tag_username = (core.users.login_username if is_outgoing_message else username)
 
         timestamp = msg.timestamp if not is_new_message else None
@@ -546,7 +561,7 @@ class PrivateChat:
         if not is_outgoing_message and not is_new_message:
             if not self.offline_message:
                 self.chat_view.add_line(
-                    _("* Messages sent while you were offline"), message_type="hilite",
+                    _("* Messages sent while you were offline"), message_type=MessageType.HILITE,
                     timestamp_format=timestamp_format
                 )
                 self.offline_message = True
@@ -554,8 +569,8 @@ class PrivateChat:
         else:
             self.offline_message = False
 
-        if mention_type is not None:
-            message_type = "hilite"
+        if mention_type != MentionType.NONE:
+            message_type = MessageType.HILITE
 
         self.chat_view.add_line(
             message, message_type=message_type, timestamp=timestamp, timestamp_format=timestamp_format,
@@ -566,17 +581,17 @@ class PrivateChat:
 
     def echo_private_message(self, message, message_type):
 
-        if message_type != "command":
+        if message_type != MessageType.COMMAND:
             timestamp_format = config.sections["logging"]["private_timestamp"]
         else:
             timestamp_format = None
 
         self.chat_view.add_line(message, message_type=message_type, timestamp_format=timestamp_format)
 
-    def username_event(self, pos_x, pos_y, user):
+    def username_event(self, pos_x, pos_y, username):
 
         self.popup_menu_user_chat.update_model()
-        self.popup_menu_user_chat.set_user(user)
+        self.popup_menu_user_chat.set_user(username)
         self.popup_menu_user_chat.toggle_user_items()
         self.popup_menu_user_chat.popup(pos_x, pos_y)
 
@@ -586,13 +601,13 @@ class PrivateChat:
     def on_focus(self, *_args):
 
         if self.window.current_page_id == self.window.private_page.id:
-            widget = self.chats.chat_entry if self.chats.chat_entry.get_sensitive() else self.chat_view
+            widget = self.chats.message_entry if self.chats.message_entry.get_sensitive() else self.chat_view
             widget.grab_focus()
 
         return True
 
     def on_close(self, *_args):
-        core.privatechat.remove_user(self.user)
+        core.privatechat.remove_user(self.username)
 
     def on_close_all_tabs(self, *_args):
         self.chats.remove_all_pages()
@@ -603,6 +618,6 @@ class PrivateChat:
     def update_completions(self, completions):
 
         # Tab-complete the recipient username
-        completions.add(self.user)
+        completions.add(self.username)
 
-        self.chats.chat_entry.set_completions(completions)
+        self.chats.message_entry.set_completions(completions)

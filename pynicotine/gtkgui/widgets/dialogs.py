@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2020-2025 Nicotine+ Contributors
+# SPDX-FileCopyrightText: 2020-2026 Nicotine+ Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import os
@@ -19,15 +19,17 @@ from pynicotine.gtkgui.widgets.window import Window
 
 class Dialog(Window):
 
-    def __init__(self, parent=None, content_box=None, buttons_start=(), buttons_end=(),
+    def __init__(self, application, content_box=None, buttons_start=(), buttons_end=(),
                  default_button=None, show_callback=None, close_callback=None, title="", width=0, height=0,
                  modal=True, resizable=True, show_title=True, show_title_buttons=True):
 
-        self.parent = parent
+        self.application = application
         self.modal = modal
         self.default_width = width
         self.default_height = height
         self.default_button = default_button
+        self.parent = None
+        self.escape_accelerator = None
 
         self.show_callback = show_callback
         self.close_callback = close_callback
@@ -41,7 +43,6 @@ class Dialog(Window):
             child=container
         )
         super().__init__(widget)
-        Accelerator("Escape", widget, self.close)
 
         if GTK_API_VERSION == 3:
             if os.environ.get("GDK_BACKEND") == "broadway":
@@ -148,6 +149,12 @@ class Dialog(Window):
 
     def _on_show(self, *_args):
 
+        if self.escape_accelerator is None:
+            # Create Escape accelerator here to allow dialogs to override it
+            self.escape_accelerator = Accelerator("Escape", self.widget, self.close)
+
+        self.application.add_window(self.widget)
+
         self._unselect_focus_label()
         self._focus_default_button()
 
@@ -160,6 +167,7 @@ class Dialog(Window):
             return False
 
         Window.active_dialogs.remove(self)
+        self.application.remove_window(self.widget)
 
         if self.close_callback is not None:
             self.close_callback(self)
@@ -167,12 +175,12 @@ class Dialog(Window):
         # Hide the dialog
         self.widget.set_visible(False)
 
-        if sys.platform == "win32":
-            # "Soft-delete" the dialog. This is necessary to prevent the dialog from
-            # appearing in window peek on Windows
-            if self.widget.get_titlebar() is None:
-                self.widget.unrealize()
+        if sys.platform == "darwin":
+            # Detach the dialog from parent to prevent hidden dialogs from appearing when
+            # toggling header bar.
+            self.widget.set_transient_for(None)
 
+        if sys.platform == "win32":
             # Workaround for parent window minimizing when closing dialog
             # https://gitlab.gnome.org/GNOME/gtk/-/issues/7313
             if self.parent is not None and self.parent.is_visible():
@@ -188,9 +196,6 @@ class Dialog(Window):
             self.widget.connect("delete-event", self._on_close_request)
 
         self.widget.connect("show", self._on_show)
-
-        if self.parent:
-            self.widget.set_transient_for(self.parent.widget)
 
     def _resize_dialog(self):
 
@@ -249,16 +254,27 @@ class Dialog(Window):
         else:
             header_bar.set_show_close_button(visible)     # pylint: disable=no-member
 
-    def set_parent(self, parent):
-        self.parent = parent
-        self.widget.set_transient_for(self.parent.widget)
-
     def present(self):
+
+        self.parent = self.application.window
+
+        for active_dialog in reversed(Window.active_dialogs):
+            if isinstance(active_dialog, Dialog) and active_dialog != self:
+                self.parent = active_dialog
+                break
+
+        if self.parent is not None:
+            if GTK_API_VERSION >= 4 and sys.platform == "darwin" and self.parent.is_fullscreen():
+                # Workaround for dialogs incorrectly entering fullscreen and messing up
+                # window management
+                self.parent.unfullscreen()
+
+            self.widget.set_transient_for(self.parent.widget)
 
         if self not in Window.active_dialogs:
             Window.active_dialogs.append(self)
 
-        # Shrink the dialog if it's larger than the main window
+        # Shrink the dialog if it's larger than the parent window
         self._resize_dialog()
 
         # Show dialog after slight delay to work around issue where dialogs don't
@@ -276,25 +292,20 @@ class MessageDialog(Window):
                 self.set_css_name("messagedialog")
                 super().__init__(*args, **kwargs)
 
-    def __init__(self, parent, title, message, callback=None, callback_data=None, long_message=None,
+    def __init__(self, application, title, message, callback=None, callback_data=None, long_message=None,
                  buttons=None, destructive_response_id=None, selectable=False):
 
-        # Prioritize non-message dialogs as parent
-        for active_dialog in reversed(Window.active_dialogs):
-            if isinstance(active_dialog, Dialog):
-                parent = active_dialog
-                break
-
-        self.parent = parent
+        self.application = application
         self.callback = callback
         self.callback_data = callback_data
         self.destructive_response_id = destructive_response_id
         self.container = Gtk.Box(hexpand=True, orientation=Gtk.Orientation.VERTICAL, spacing=6, visible=False)
+        self.parent = None
         self.message_label = None
         self.default_focus_widget = None
 
         if not buttons:
-            buttons = [("cancel", _("Close"))]
+            buttons = [("cancel", _("_Dismiss"))]
 
         widget = self._create_dialog(title, message, buttons, selectable)
         super().__init__(widget=widget)
@@ -316,7 +327,6 @@ class MessageDialog(Window):
 
         widget = window_class(
             destroy_with_parent=True,
-            transient_for=self.parent.widget if self.parent else None,
             title=title,
             resizable=False,
             child=window_child
@@ -455,6 +465,21 @@ class MessageDialog(Window):
 
     def present(self):
 
+        self.parent = self.application.window
+
+        for active_dialog in reversed(Window.active_dialogs):
+            if isinstance(active_dialog, Dialog):
+                self.parent = active_dialog
+                break
+
+        if self.parent is not None:
+            if GTK_API_VERSION >= 4 and sys.platform == "darwin" and self.parent.is_fullscreen():
+                # Workaround for dialogs incorrectly entering fullscreen and messing up
+                # window management
+                self.parent.unfullscreen()
+
+            self.widget.set_transient_for(self.parent.widget)
+
         if self not in Window.active_dialogs:
             Window.active_dialogs.append(self)
 
@@ -521,24 +546,24 @@ class EntryDialog(OptionDialog):
         self.second_entry_combobox = None
 
         self.entry_combobox = self.default_focus_widget = self._add_entry_combobox(
-            default, has_entry=entry_editable, activates_default=not use_second_entry, visibility=visibility,
+            default, has_entry=entry_editable, visibility=visibility,
             max_length=max_length, multiline=multiline, show_emoji_icon=show_emoji_icon, droplist=droplist
         )
 
         if use_second_entry:
             self.second_entry_combobox = self._add_entry_combobox(
-                second_default, has_entry=second_entry_editable, activates_default=False,
+                second_default, has_entry=second_entry_editable,
                 visibility=second_visibility, max_length=second_max_length, show_emoji_icon=show_emoji_icon,
                 multiline=multiline, droplist=second_droplist
             )
 
-    def _add_combobox(self, items, has_entry=True, max_length=0, visibility=True, activates_default=True):
+    def _add_combobox(self, items, has_entry=True, max_length=0, visibility=True):
 
         combobox = ComboBox(container=self.entry_container, has_entry=has_entry, items=items)
 
         if has_entry:
             entry = combobox.entry
-            entry.set_activates_default(activates_default)
+            entry.set_activates_default(True)
             entry.set_max_length(max_length)
             entry.set_width_chars(45)
             entry.set_visibility(visibility)
@@ -549,13 +574,11 @@ class EntryDialog(OptionDialog):
         self.container.set_visible(True)
         return combobox
 
-    def _add_entry(self, visibility=True, max_length=0, multiline=False, show_emoji_icon=False,
-                   activates_default=True):
+    def _add_entry(self, visibility=True, max_length=0, multiline=False, show_emoji_icon=False):
 
         if GTK_API_VERSION >= 4 and not visibility:
             entry = child = mnemonic_widget = Gtk.PasswordEntry(
-                activates_default=activates_default, show_peek_icon=True,
-                width_chars=50, visible=True
+                activates_default=True, show_peek_icon=True, width_chars=50, visible=True
             )
             text_widget = next(iter(entry))
             text_widget.set_truncate_multiline(True)
@@ -573,9 +596,11 @@ class EntryDialog(OptionDialog):
             entry = TextView(scrolled_window)
             mnemonic_widget = entry.widget
 
+            Accelerator("Return", entry.widget, self.on_activate_default_accelerator)
+
         else:
             entry = child = mnemonic_widget = Gtk.Entry(
-                activates_default=activates_default, visibility=visibility, show_emoji_icon=show_emoji_icon,
+                activates_default=True, visibility=visibility, show_emoji_icon=show_emoji_icon,
                 truncate_multiline=(not visibility), max_length=max_length, width_chars=50, visible=True)
 
         if GTK_API_VERSION >= 4:
@@ -589,7 +614,7 @@ class EntryDialog(OptionDialog):
         self.container.set_visible(True)
         return entry
 
-    def _add_entry_combobox(self, default, activates_default=True, has_entry=True, visibility=True,
+    def _add_entry_combobox(self, default, has_entry=True, visibility=True,
                             max_length=0, multiline=False, show_emoji_icon=False, droplist=None):
 
         if self.entry_container is None:
@@ -603,12 +628,10 @@ class EntryDialog(OptionDialog):
 
         if not has_entry or droplist:
             entry_combobox = self._add_combobox(
-                droplist, has_entry=has_entry, max_length=max_length, activates_default=activates_default,
-                visibility=visibility)
+                droplist, has_entry=has_entry, max_length=max_length, visibility=visibility)
         else:
             entry_combobox = self._add_entry(
-                activates_default=activates_default, visibility=visibility, max_length=max_length,
-                multiline=multiline, show_emoji_icon=show_emoji_icon)
+                visibility=visibility, max_length=max_length, multiline=multiline, show_emoji_icon=show_emoji_icon)
 
         entry_combobox.set_text(default)
 
@@ -623,3 +646,10 @@ class EntryDialog(OptionDialog):
             return None
 
         return self.second_entry_combobox.get_text()
+
+    def on_activate_default_accelerator(self, *_args):
+        """Enter - activate default widget."""
+
+        widget = self.widget.get_default_widget()
+        widget.activate()
+        return True

@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2020-2025 Nicotine+ Contributors
+# SPDX-FileCopyrightText: 2020-2026 Nicotine+ Contributors
 # SPDX-FileCopyrightText: 2016-2017 Michael Labouebe <gfarmerfr@free.fr>
 # SPDX-FileCopyrightText: 2009-2011 quinox <quinox@users.sf.net>
 # SPDX-License-Identifier: GPL-3.0-or-later
@@ -34,6 +34,7 @@ class FastConfigure(Dialog):
             self.download_folder_container,
             self.invalid_username_password_label,
             self.listen_port_entry,
+            self.listen_port_label,
             self.main_icon,
             self.next_button,
             self.next_label,
@@ -53,7 +54,7 @@ class FastConfigure(Dialog):
         self.pages = [self.welcome_page, self.account_page, self.port_page, self.share_page, self.summary_page]
 
         super().__init__(
-            parent=application.window,
+            application=application,
             content_box=self.stack,
             buttons_start=(self.previous_button,),
             buttons_end=(self.next_button,),
@@ -66,7 +67,6 @@ class FastConfigure(Dialog):
             resizable=False,
             show_title=False
         )
-        application.add_window(self.widget)
 
         icon_name = pynicotine.__application_id__
         icon_args = (Gtk.IconSize.BUTTON,) if GTK_API_VERSION == 3 else ()  # pylint: disable=no-member
@@ -75,7 +75,7 @@ class FastConfigure(Dialog):
         self.username_entry.set_max_length(core.users.USERNAME_MAX_LENGTH)
 
         self.download_folder_button = FileChooserButton(
-            self.download_folder_container, window=self, chooser_type="folder",
+            self.download_folder_container, application=self.application, chooser_type="folder",
             selected_function=self.on_download_folder_selected,
             show_open_external_button=not application.isolated_mode
         )
@@ -177,7 +177,7 @@ class FastConfigure(Dialog):
     def on_add_shared_folder(self, *_args):
 
         FolderChooser(
-            parent=self,
+            application=self.application,
             title=_("Add a Shared Folder"),
             callback=self.on_add_shared_folder_selected,
             select_multiple=True
@@ -210,7 +210,7 @@ class FastConfigure(Dialog):
             folder_path = self.shares_list_view.get_row_value(iterator, "folder")
 
             EntryDialog(
-                parent=self,
+                application=self.application,
                 title=_("Edit Shared Folder"),
                 message=_("Enter new virtual name for '%(dir)s':") % {"dir": folder_path},
                 default=virtual_name,
@@ -277,15 +277,15 @@ class FastConfigure(Dialog):
             core.shares.rescan_shares()
 
         # port_page
-        listen_port = self.listen_port_entry.get_value_as_int()
-        config.sections["server"]["portrange"] = (listen_port, listen_port)
+        if core.cli_listen_port is None:
+            listen_port = self.listen_port_entry.get_value_as_int()
+            config.sections["server"]["portrange"] = (listen_port, listen_port)
 
         # account_page
         if self.invalid_password or self.invalid_username or config.need_config():
-            config.sections["server"]["login"] = self.username_entry.get_text()
-            config.sections["server"]["passw"] = self.password_entry.get_text()
+            core.users.log_in_as(self.username_entry.get_text(), self.password_entry.get_text())
 
-        if core.users.login_status == UserStatus.OFFLINE:
+        elif core.users.login_status == UserStatus.OFFLINE:
             core.connect()
 
         self.close()
@@ -326,8 +326,12 @@ class FastConfigure(Dialog):
         self.password_entry.set_text(config.sections["server"]["passw"])
 
         # port_page
-        listen_port, _unused_port = config.sections["server"]["portrange"]
-        self.listen_port_entry.set_value(listen_port)
+        if core.cli_listen_port is not None:
+            self.listen_port_label.set_label(str(core.cli_listen_port))
+            self.listen_port_label.set_visible(True)
+        else:
+            listen_port, _unused_port = config.sections["server"]["portrange"]
+            self.listen_port_entry.set_value(listen_port)
 
         # share_page
         self.download_folder_button.set_path(core.downloads.get_default_download_folder())

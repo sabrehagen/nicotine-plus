@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2020-2025 Nicotine+ Contributors
+# SPDX-FileCopyrightText: 2020-2026 Nicotine+ Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import sys
@@ -23,7 +23,8 @@ class About(Dialog):
 
         ("<b>Mat (mathiascode)</b>"
          "\n •  Maintainer (2020–present)"
-         "\n •  Developer"),
+         "\n •  Developer"
+         "\n •  Designer"),
 
         ("<b>Adam Cécile (eLvErDe)</b>"
          "\n •  Maintainer (2013–2016)"
@@ -195,29 +196,33 @@ class About(Dialog):
          "\n •  Maite Guix (2022)"),
 
         ("<b>Chinese (Simplified)</b>"
+         "\n •  Poestly Li (2026)"
+         "\n •  Eric Zhang (2025)"
          "\n •  Ys413 (2024)"
          "\n •  Bonislaw (2023)"
          "\n •  hylau (2023)"
          "\n •  hadwin (2022)"),
 
         ("<b>Czech</b>"
-         "\n •  slrslr (2024–2025)"
+         "\n •  slrslr (2024–2026)"
          "\n •  burnmail123 (2021–2023)"),
 
         ("<b>Danish</b>"
+         "\n •  Denisa Alicia Rissa (2026)"
          "\n •  mathsped (2003–2004)"),
 
         ("<b>Dutch</b>"
+         "\n •  Han Boetes (hboetes) (2021–2026)"
+         "\n •  Jan Wesselink (wesselaar) (2025)"
          "\n •  Toine Rademacher (toineenzo) (2023–2024)"
-         "\n •  Han Boetes (hboetes) (2021–2024)"
          "\n •  Kenny Verstraete (2009)"
          "\n •  nince78 (2007)"
          "\n •  Ingmar K. Steen (Hyriand) (2003–2004)"),
 
         ("<b>English</b>"
-         "\n •  slook (2021–2024)"
-         "\n •  Han Boetes (hboetes) (2021–2024)"
-         "\n •  Mat (mathiascode) (2020–2024)"
+         "\n •  Mat (mathiascode) (2020–2026)"
+         "\n •  slook (2021–2026)"
+         "\n •  Han Boetes (hboetes) (2021–2026)"
          "\n •  Michael Labouebe (gfarmerfr) (2016)"
          "\n •  daelstorm (2004–2009)"
          "\n •  Ingmar K. Steen (Hyriand) (2003–2004)"),
@@ -226,7 +231,7 @@ class About(Dialog):
          "\n •  phlostically (2021)"),
 
         ("<b>Estonian</b>"
-         "\n •  rimasx (2024)"
+         "\n •  rimasx (2024-2026)"
          "\n •  PriitUring (2023)"),
 
         ("<b>Euskara</b>"
@@ -236,11 +241,11 @@ class About(Dialog):
          "\n •  Kari Viittanen (Kalevi) (2006–2007)"),
 
         ("<b>French</b>"
+         "\n •  Mohamed El Morabity (melmorabity) (2021–2024)"
          "\n •  Saumon (2023)"
          "\n •  subu_versus (2023)"
          "\n •  zniavre (2007–2023)"
          "\n •  Maxime Leroy (Lisapple) (2021–2022)"
-         "\n •  Mohamed El Morabity (melmorabity) (2021–2024)"
          "\n •  m-balthazar (2020)"
          "\n •  Michael Labouebe (gfarmerfr) (2016–2017)"
          "\n •  Monsieur Poisson (2009–2010)"
@@ -249,7 +254,8 @@ class About(Dialog):
          "\n •  Julien Wajsberg (flashfr) (2003–2004)"),
 
         ("<b>German</b>"
-         "\n •  Han Boetes (hboetes) (2021–2024)"
+         "\n •  Felix Hansen (Felix00xileF) (2025–2026)"
+         "\n •  Han Boetes (hboetes) (2021–2026)"
          "\n •  phelissimo_ (2023)"
          "\n •  Meokater (2007)"
          "\n •  (._.) (2007)"
@@ -257,9 +263,12 @@ class About(Dialog):
          "\n •  Ingmar K. Steen (Hyriand) (2003–2004)"),
 
         ("<b>Hungarian</b>"
-         "\n •  Szia Tomi (2022–2024)"
+         "\n •  Szia Tomi (2022–2026)"
          "\n •  Nils (2009)"
          "\n •  David Balazs (djbaloo) (2006–2020)"),
+
+        ("<b>Indonesian</b>"
+         "\n •  Delly Store (dellystore.07) (2025)"),
 
         ("<b>Italian</b>"
          "\n •  Gabriele (Gabboxl) (2022–2023)"
@@ -269,7 +278,7 @@ class About(Dialog):
          "\n •  dbazza (2003–2004)"),
 
         ("<b>Latvian</b>"
-         "\n •  Pagal3 (2022–2025)"),
+         "\n •  Pagal3 (2022–2026)"),
 
         ("<b>Lithuanian</b>"
          "\n •  mantas (2020)"
@@ -279,13 +288,14 @@ class About(Dialog):
          "\n •  Allan Nordhøy (comradekingu) (2021)"),
 
         ("<b>Polish</b>"
+         "\n •  Matthaiks (Kityn) (2025-2026)"
          "\n •  Mariusz (mariachini) (2017–2024)"
          "\n •  Amun-Ra (2007)"
          "\n •  thine (2007)"
          "\n •  Wojciech Owczarek (owczi) (2003–2004)"),
 
         ("<b>Portuguese (Brazil)</b>"
-         "\n •  Havokdan (2022–2023)"
+         "\n •  Havokdan (2022–2026)"
          "\n •  Guilherme Santos (2022)"
          "\n •  b1llso (2022)"
          "\n •  Nicolas Abril (2021)"
@@ -300,7 +310,7 @@ class About(Dialog):
          "\n •  Slendi (xslendix) (2023)"),
 
         ("<b>Russian</b>"
-         "\n •  Kirill Feoktistov (SnIPeRSnIPeR) (2022–2024)"
+         "\n •  Kirill Feoktistov (SnIPeRSnIPeR) (2022–2026)"
          "\n •  Mehavoid (2021–2023)"
          "\n •  AHOHNMYC (2022)"),
 
@@ -308,16 +318,17 @@ class About(Dialog):
          "\n •  Jozef Říha (2006–2008)"),
 
         ("<b>Spanish (Chile)</b>"
-         "\n •  MELERIX (2021–2023)"
+         "\n •  MELERIX (2021–2025)"
          "\n •  tagomago (2021–2022)"
          "\n •  Strange (2021)"
          "\n •  Silvio Orta (2007)"
          "\n •  Dreslo (2003–2004)"),
 
         ("<b>Spanish (Spain)</b>"
+         "\n •  Lucas Vieites (2026)"
+         "\n •  tagomago (2021–2025)"
          "\n •  gallegonovato (2023–2024)"
          "\n •  MELERIX (2021–2023)"
-         "\n •  tagomago (2021–2022)"
          "\n •  Strange (2021)"
          "\n •  Silvio Orta (2007)"
          "\n •  Dreslo (2003–2004)"),
@@ -329,11 +340,14 @@ class About(Dialog):
         ("<b>Tamil</b>"
          "\n •  தமிழ்நேரம் (2025)"),
 
+        ("<b>Toki Pona</b>"
+         "\n •  Hannah Nosurname (jmejuniper) (2025)"),
+
         ("<b>Turkish</b>"
-         "\n •  Oğuz Ersen (2021–2024)"),
+         "\n •  Oğuz Ersen (2021–2026)"),
 
         ("<b>Ukrainian</b>"
-         "\n •  Oleg Gritsun (2024–2025)"
+         "\n •  Олег Грицун (oleg.gritsun) (2024–2025)"
          "\n •  uniss2209 (2022)")]
 
     LICENSE = [
@@ -341,8 +355,8 @@ class About(Dialog):
          "GNU General Public License v3.0 or later</a>, with the following exceptions:"),
 
         ("<b><a href='https://github.com/tinytag/tinytag'>tinytag</a> licensed under the MIT License.</b>"
-         "\nCopyright (c) 2014-2025 Tom Wallroth, Mat (mathiascode), et al."
-         "\nCopyright (c) 2020-2025 Nicotine+ Contributors"
+         "\nCopyright (c) 2014-2026 Tom Wallroth, Mat (mathiascode), et al."
+         "\nCopyright (c) 2020-2026 Nicotine+ Contributors"
          "\n\nPermission is hereby granted, free of charge, to any person obtaining a copy "
          'of this software and associated documentation files (the "Software"), to deal '
          "in the Software without restriction, including without limitation the rights "
@@ -366,7 +380,7 @@ class About(Dialog):
 
         ("<b>IP2Location country data licensed under the "
          "<a href='https://creativecommons.org/licenses/by-sa/4.0/'>CC-BY-SA-4.0 License</a>.</b>"
-         "\nCopyright (c) 2001–2024 Hexasoft Development Sdn. Bhd."
+         "\nCopyright (c) 2001–2025 Hexasoft Development Sdn. Bhd."
          "\nNicotine+ uses the IP2Location LITE database for "
          "<a href='https://lite.ip2location.com'>IP geolocation</a>.")]
 
@@ -389,7 +403,7 @@ class About(Dialog):
         ) = ui.load(scope=self, path="dialogs/about.ui")
 
         super().__init__(
-            parent=application.window,
+            application=application,
             content_box=self.container,
             show_callback=self.on_show,
             close_callback=self.on_close,
@@ -404,7 +418,6 @@ class About(Dialog):
 
         icon_name = pynicotine.__application_id__
         icon_args = (Gtk.IconSize.BUTTON,) if GTK_API_VERSION == 3 else ()  # pylint: disable=no-member
-        website_text = _('Website')
         gtk_version = f"{Gtk.get_major_version()}.{Gtk.get_minor_version()}.{Gtk.get_micro_version()}"
 
         self.main_icon.set_from_icon_name(icon_name, *icon_args)
@@ -413,11 +426,11 @@ class About(Dialog):
         for label_widget, text in (
             (self.application_version_label, f"{pynicotine.__application_name__} {pynicotine.__version__}"),
             (self.dependency_versions_label, (f"GTK {gtk_version}   •   Python {sys.version.split()[0]}")),
-            (self.website_label, (f"<a href='{pynicotine.__website_url__}' title='{pynicotine.__website_url__}'>"
-                                  f"{website_text}</a>")),
             (self.copyright_label, f"<small>{pynicotine.__copyright__}</small>")
         ):
             label_widget.set_markup(text)
+
+        self.update_website_label()
 
         for entries, container in (
             (self.AUTHORS, self.authors_container),
@@ -438,6 +451,20 @@ class About(Dialog):
         self.website_label.set_visible(not application.isolated_mode)
         events.connect("check-latest-version", self.on_check_latest_version)
 
+    def update_website_label(self):
+
+        # Make it more obvious that updates for our Windows, macOS and AppImage builds can be downloaded
+        # from our website. Since other packages have their own update systems, use the regular website
+        # label in those cases.
+        if self.is_version_outdated and getattr(sys, "frozen", False):
+            website_text = _("Download Release")
+        else:
+            website_text = _("Website")
+
+        self.website_label.set_markup(
+            f"<a href='{pynicotine.__website_url__}' title='{pynicotine.__website_url__}'>{website_text}</a>"
+        )
+
     def on_activate_link(self, _label, url):
         open_uri(url)
         return True
@@ -445,7 +472,7 @@ class About(Dialog):
     def on_check_latest_version(self, latest_version, is_outdated, error):
 
         if error:
-            icon_name = "emblem-important-symbolic"
+            icon_name = "dialog-error-symbolic"
             css_class = "error"
             message = _("Error checking latest version: %s") % error
 
@@ -462,6 +489,7 @@ class About(Dialog):
         self.is_version_outdated = is_outdated
         icon_args = (Gtk.IconSize.BUTTON,) if GTK_API_VERSION == 3 else ()  # pylint: disable=no-member
 
+        self.update_website_label()
         self.status_label.set_label(message)
 
         self.status_icon.set_from_icon_name(icon_name, *icon_args)

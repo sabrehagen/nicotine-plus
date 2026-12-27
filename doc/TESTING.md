@@ -1,5 +1,5 @@
 <!--
-  SPDX-FileCopyrightText: 2016-2025 Nicotine+ Contributors
+  SPDX-FileCopyrightText: 2016-2026 Nicotine+ Contributors
   SPDX-License-Identifier: GPL-3.0-or-later
 -->
 
@@ -35,7 +35,7 @@ following:
 
 ```sh
 sudo apt update; sudo apt install python3-launchpadlib software-properties-common
-sudo add-apt-repository 'deb https://ppa.launchpadcontent.net/nicotine-team/unstable/ubuntu jammy main'
+sudo add-apt-repository 'deb https://ppa.launchpadcontent.net/nicotine-team/unstable/ubuntu resolute main'
 sudo apt update; sudo apt install nicotine
 ```
 
@@ -49,8 +49,11 @@ unstable build.
 Unstable [Flatpak](https://www.flatpak.org/setup/) packages are built after
 every commit to the master branch.
 
- - [Download Unstable Flatpak Package](https://nightly.link/nicotine-plus/nicotine-plus/workflows/packaging/master/flatpak-x86_64-package.zip)
+ - [Download Unstable Flatpak x64 Package](https://nightly.link/nicotine-plus/nicotine-plus/workflows/packaging/master/flatpak-x86_64-package.zip)
     — [`INFO`](https://nightly.link/nicotine-plus/nicotine-plus/workflows/packaging/master/flatpak-x86_64-package)  
+
+ - [Download Unstable Flatpak ARM64 Package](https://nightly.link/nicotine-plus/nicotine-plus/workflows/packaging/master/flatpak-aarch64-package.zip)
+    — [`INFO`](https://nightly.link/nicotine-plus/nicotine-plus/workflows/packaging/master/flatpak-aarch64-package)  
 
 ### Snap
 
@@ -60,6 +63,17 @@ published in the Snap Store, and can be installed by running the following:
 ```sh
 sudo snap install nicotine-plus --edge
 ```
+
+### AppImage
+
+The latest [AppImage](https://appimage.org/) packages are built after every
+commit.
+
+ - [Download Unstable AppImage x64 Package](https://nightly.link/nicotine-plus/nicotine-plus/workflows/packaging/master/appimage-x86_64-package.zip)
+    — [`INFO`](https://nightly.link/nicotine-plus/nicotine-plus/workflows/packaging/master/appimage-x86_64-package)  
+
+ - [Download Unstable AppImage ARM64 Package](https://nightly.link/nicotine-plus/nicotine-plus/workflows/packaging/master/appimage-arm64-package.zip)
+    — [`INFO`](https://nightly.link/nicotine-plus/nicotine-plus/workflows/packaging/master/appimage-arm64-package)  
 
 ### Other
 
@@ -105,19 +119,19 @@ Unstable installers are built after every commit to the master branch.
 > **IMPORTANT**: You must follow [these instructions](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac)
 > the first time you start Nicotine+.
 
- - [Download Unstable macOS Intel Installer](https://nightly.link/nicotine-plus/nicotine-plus/workflows/packaging/master/macos-x86_64-installer.zip)
-    — [`INFO`](https://nightly.link/nicotine-plus/nicotine-plus/workflows/packaging/master/macos-x86_64-installer)  
-   for macOS 14 Sonoma or later
-
  - [Download Unstable macOS Apple Silicon Installer](https://nightly.link/nicotine-plus/nicotine-plus/workflows/packaging/master/macos-arm64-installer.zip)
     — [`INFO`](https://nightly.link/nicotine-plus/nicotine-plus/workflows/packaging/master/macos-arm64-installer)  
-   for macOS 14 Sonoma or later
+   for macOS 11 Big Sur or later
+
+ - [Download Unstable macOS Intel Installer](https://nightly.link/nicotine-plus/nicotine-plus/workflows/packaging/master/macos-x86_64-installer.zip)
+    — [`INFO`](https://nightly.link/nicotine-plus/nicotine-plus/workflows/packaging/master/macos-x86_64-installer)  
+   for macOS 11 Big Sur or later
 
 
 ## All Platforms
 
 The following installation methods work out of the box on GNU/Linux, *BSD and
-Solaris. On Windows, a [MinGW development environment](PACKAGING.md#windows) is
+illumos. On Windows, a [MinGW development environment](PACKAGING.md#windows) is
 required. On macOS, [Homebrew](PACKAGING.md#macos) is required. Consider using
 the Windows and macOS packages above if you do not need to modify the source
 code.

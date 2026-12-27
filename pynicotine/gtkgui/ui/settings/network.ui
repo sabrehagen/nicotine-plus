@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  SPDX-FileCopyrightText: 2004-2025 Nicotine+ Contributors
+  SPDX-FileCopyrightText: 2004-2026 Nicotine+ Contributors
   SPDX-FileCopyrightText: 2003-2004 Nicotine Contributors
   SPDX-License-Identifier: GPL-3.0-or-later
 -->
@@ -129,7 +129,7 @@
                     <child>
                       <object class="GtkLabel">
                         <property name="hexpand">True</property>
-                        <property name="label" translatable="yes">Account Password:</property>
+                        <property name="label" translatable="yes">Account password:</property>
                         <property name="mnemonic-widget">_change_password_button</property>
                         <property name="visible">True</property>
                         <property name="wrap">True</property>
@@ -185,10 +185,9 @@
             <property name="spacing">12</property>
             <property name="visible">True</property>
             <child>
-              <object class="GtkLabel">
+              <object class="GtkLabel" id="listen_port_description_label">
                 <property name="hexpand">True</property>
                 <property name="label" translatable="yes">Listening port (TCP):</property>
-                <property name="mnemonic-widget">listen_port_spinner</property>
                 <property name="visible">True</property>
                 <property name="wrap">True</property>
                 <property name="wrap-mode">word</property>
@@ -201,6 +200,17 @@
                 <property name="numeric">True</property>
                 <property name="valign">center</property>
                 <property name="visible">True</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="listen_port_label">
+                <property name="height-request">24</property>
+                <property name="selectable">True</property>
+                <property name="visible" bind-source="listen_port_spinner" bind-property="visible" bind-flags="bidirectional|invert-boolean|sync-create"/>
+                <property name="xalign">0</property>
+                <style>
+                  <class name="bold"/>
+                </style>
               </object>
             </child>
           </object>
@@ -424,11 +434,11 @@
               <object class="GtkEntry" id="soulseek_server_entry">
                 <property name="input-hints">no-emoji</property>
                 <property name="secondary-icon-name">edit-undo-symbolic</property>
-                <property name="secondary-icon-tooltip-text" translatable="yes">Default</property>
+                <property name="secondary-icon-tooltip-text" translatable="yes">Reset</property>
                 <property name="valign">center</property>
                 <property name="visible">True</property>
                 <property name="width-chars">8</property>
-                <signal name="icon-press" handler="on_default_server"/>
+                <signal name="icon-press" handler="on_reset_server"/>
               </object>
             </child>
           </object>

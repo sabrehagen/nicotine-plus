@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2020-2025 Nicotine+ Contributors
+# SPDX-FileCopyrightText: 2020-2026 Nicotine+ Contributors
 # SPDX-FileCopyrightText: 2016-2017 Michael Labouebe <gfarmerfr@free.fr>
 # SPDX-FileCopyrightText: 2008-2009 quinox <quinox@users.sf.net>
 # SPDX-FileCopyrightText: 2006-2009 daelstorm <daelstorm@gmail.com>
@@ -16,8 +16,11 @@ from gi.repository import Gtk
 from pynicotine.config import config
 from pynicotine.core import core
 from pynicotine.gtkgui.application import GTK_API_VERSION
+from pynicotine.gtkgui.application import GTK_MINOR_VERSION
 from pynicotine.gtkgui.widgets import clipboard
 from pynicotine.gtkgui.widgets.accelerator import Accelerator
+from pynicotine.gtkgui.widgets.dialogs import OptionDialog
+from pynicotine.pluginsystem import UserActionContext
 from pynicotine.utils import TRANSLATE_PUNCTUATION
 from pynicotine.utils import humanize
 
@@ -53,6 +56,7 @@ class PopupMenu:
 
         self.menu_section = None
         self.editing = False
+        self.has_clicked_content = False
 
         PopupMenu.popup_id_counter += 1
         self.popup_id = PopupMenu.popup_id_counter
@@ -102,6 +106,16 @@ class PopupMenu:
 
             # Workaround for wrong widget receiving focus after closing menu in GTK 4
             self.popup_menu.connect("closed", lambda *_args: self.parent.child_focus(Gtk.DirectionType.TAB_FORWARD))
+
+            # Workaround for popover not closing after showing and hiding submenu in GTK 4
+            # https://gitlab.gnome.org/GNOME/gtk/-/issues/4529
+            for widget, callback in (
+                (self.popup_menu, self._on_click_popover_gtk4),
+                (self.popup_menu.get_child().get_parent(), self._on_click_content_gtk4)
+            ):
+                gesture_click = Gtk.GestureClick(button=0)
+                gesture_click.connect("pressed", callback)
+                widget.add_controller(gesture_click)
         else:
             self.popup_menu = Gtk.Menu.new_from_model(self.model)
             self.popup_menu.attach_to_widget(parent)
@@ -167,6 +181,9 @@ class PopupMenu:
         if submenu:
             menuitem.set_submenu(item[1].model)
             self.submenus.append(item[1])
+
+            if (GTK_API_VERSION, GTK_MINOR_VERSION) >= (4, 20) and sys.platform == "darwin" and label == _("_Window"):
+                menuitem.set_attribute_value("gtk-macos-special", GLib.Variant.new_string("window-submenu"))
 
             if GTK_API_VERSION == 3:
                 # Ideally, we wouldn't hide disabled submenus, but a GTK limitation forces us to
@@ -305,6 +322,7 @@ class PopupMenu:
                 if not self.parent.get_path_at_pos(bin_x, bin_y):
                     # Special case for column header menu
 
+                    self.parent.x_pos = bin_x
                     menu_model = self.parent.column_menu
                     menu = menu_model.create_context_menu(menu_model.parent)
                     callback = menu_model.callback
@@ -348,6 +366,19 @@ class PopupMenu:
 
     def _callback_menu(self, *_args):
         return self._callback()
+
+    def _on_click_popover_gtk4(self, *_args):
+
+        if not self.has_clicked_content:
+            # Clicked outside the popover, close it. Normally GTK handles this,
+            # but due to a bug, a popover intercepts clicks outside it after
+            # closing a child popover.
+            self.popup_menu.set_visible(False)
+
+        self.has_clicked_content = False
+
+    def _on_click_content_gtk4(self, *_args):
+        self.has_clicked_content = True
 
     def connect_events(self, parent):
 
@@ -422,10 +453,14 @@ class UserPopupMenu(PopupMenu):
         self.username = username
         self.tab_name = tab_name
         self.popup_menu_private_rooms = None
+        self.popup_menu_plugin_actions = None
 
-        if tab_name != "private_rooms":
-            self.popup_menu_private_rooms = UserPopupMenu(self.application, username=username, tab_name="private_rooms")
-            self.setup_user_menu(username)
+        if tab_name in {"plugin_actions", "private_rooms"}:
+            return
+
+        self.popup_menu_plugin_actions = UserPopupMenu(self.application, username=username, tab_name="plugin_actions")
+        self.popup_menu_private_rooms = UserPopupMenu(self.application, username=username, tab_name="private_rooms")
+        self.setup_user_menu(username)
 
     def setup_user_menu(self, username):
 
@@ -457,6 +492,7 @@ class UserPopupMenu(PopupMenu):
             ("$" + _("Ignore IP Address"), self.on_ignore_ip),
             ("#" + _("Show IP A_ddress"), self.on_show_ip_address),
             ("", None),
+            (">" + _("Plugin A_ctions"), self.popup_menu_plugin_actions),
             (">" + _("Private Rooms"), self.popup_menu_private_rooms)
         )
 
@@ -471,6 +507,9 @@ class UserPopupMenu(PopupMenu):
 
         self.username = username
         self.update_username_item()
+
+        if self.popup_menu_plugin_actions is not None:
+            self.popup_menu_plugin_actions.set_user(self.username)
 
         if self.popup_menu_private_rooms is not None:
             self.popup_menu_private_rooms.set_user(self.username)
@@ -495,19 +534,39 @@ class UserPopupMenu(PopupMenu):
             self.actions[action_id].set_enabled(GLib.Variant.new_boolean(self.username != local_username or value))
             self.actions[action_id].set_state(GLib.Variant.new_boolean(value))
 
+        self.popup_menu_plugin_actions.populate_plugin_actions()
+        self.popup_menu_plugin_actions.update_model()
+
         self.popup_menu_private_rooms.populate_private_rooms()
         self.popup_menu_private_rooms.update_model()
 
+        self.actions[_("Plugin A_ctions")].set_enabled(bool(self.popup_menu_plugin_actions.items))
         self.actions[_("Private Rooms")].set_enabled(bool(self.popup_menu_private_rooms.items))
         self.editing = False
+
+    def populate_plugin_actions(self):
+
+        self.clear()
+
+        for actions in core.pluginhandler.actions.values():
+            for data in actions.values():
+                if data.get("context") != UserActionContext:
+                    continue
+
+                label = data["label"]
+                callback = data["callback"]
+
+                self.add_items(("#" + label, self.on_plugin_action, callback))
 
     def populate_private_rooms(self):
 
         self.clear()
 
-        for room, data in core.chatrooms.private_rooms.items():
-            is_owner = core.chatrooms.is_room_owner(room)
-            is_operator = core.chatrooms.is_room_operator(room)
+        _reserved = _("Make Owner of %s")
+
+        for room_name, data in core.chatrooms.private_rooms.items():
+            is_owner = core.chatrooms.is_room_owner(room_name)
+            is_operator = core.chatrooms.is_room_operator(room_name)
 
             if not is_owner and not is_operator:
                 continue
@@ -521,21 +580,21 @@ class UserPopupMenu(PopupMenu):
             if not is_user_operator:
                 if is_user_member:
                     self.add_items(
-                        ("#" + _("Remove from Private Room %s") % room, self.on_remove_room_member, room))
+                        ("#" + _("Remove from Private Room %s") % room_name, self.on_remove_room_member, room_name))
                 else:
                     self.add_items(
-                        ("#" + _("Add to Private Room %s") % room, self.on_add_room_member, room))
+                        ("#" + _("Add to Private Room %s") % room_name, self.on_add_room_member, room_name))
 
             if not is_owner:
                 continue
 
             if is_user_operator:
                 self.add_items(
-                    ("#" + _("Remove as Operator of %s") % room, self.on_remove_room_operator, room))
+                    ("#" + _("Remove as Operator of %s") % room_name, self.on_remove_room_operator, room_name))
 
             elif is_user_member:
                 self.add_items(
-                    ("#" + _("Add as Operator of %s") % room, self.on_add_room_operator, room))
+                    ("#" + _("Add as Operator of %s") % room_name, self.on_add_room_operator, room_name))
 
             self.add_items(("", None))
 
@@ -544,13 +603,6 @@ class UserPopupMenu(PopupMenu):
         self.update_username_item()
 
     # Events #
-
-    def on_search_user(self, *_args):
-
-        self.application.window.lookup_action("search-mode").change_state(GLib.Variant.new_string("user"))
-        self.application.window.user_search_entry.set_text(self.username)
-        self.application.window.change_main_page(self.application.window.search_page)
-        GLib.idle_add(lambda: self.application.window.search_entry.grab_focus() == -1, priority=GLib.PRIORITY_HIGH_IDLE)
 
     def on_send_message(self, *_args):
         core.privatechat.show_user(self.username)
@@ -564,17 +616,37 @@ class UserPopupMenu(PopupMenu):
     def on_browse_user(self, *_args):
         core.userbrowse.browse_user(self.username)
 
-    def on_add_room_member(self, _action, _parameter, room):
-        core.chatrooms.request_add_room_member(room, self.username)
+    def on_plugin_action(self, _action, _parameter, callback):
+        callback(UserActionContext(username=self.username))
 
-    def on_remove_room_member(self, _action, _parameter, room):
-        core.chatrooms.request_remove_room_member(room, self.username)
+    def on_add_room_member(self, _action, _parameter, room_name):
+        core.chatrooms.request_add_room_member(room_name, self.username)
 
-    def on_add_room_operator(self, _action, _parameter, room):
-        core.chatrooms.request_add_room_operator(room, self.username)
+    def on_remove_room_member(self, _action, _parameter, room_name):
+        core.chatrooms.request_remove_room_member(room_name, self.username)
 
-    def on_remove_room_operator(self, _action, _parameter, room):
-        core.chatrooms.request_remove_room_operator(room, self.username)
+    def on_add_room_operator(self, _action, _parameter, room_name):
+        core.chatrooms.request_add_room_operator(room_name, self.username)
+
+    def on_remove_room_operator(self, _action, _parameter, room_name):
+        core.chatrooms.request_remove_room_operator(room_name, self.username)
+
+    def on_change_room_owner(self, _action, _parameter, room_name):
+        """Reserved for the future. Not implemented in the server yet."""
+
+        OptionDialog(
+            application=self.application,
+            title=_("Change Room Owner?"),
+            message=_("Do you really want to make %(user)s the new owner of your private room %(room)s?") % {
+                "user": self.username,
+                "room": room_name
+            },
+            buttons=[
+                ("cancel", _("_Cancel")),
+                ("ok", _("Ch_ange"))
+            ],
+            callback=None
+        ).present()
 
     def on_add_to_list(self, action, state):
 

@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2020-2025 Nicotine+ Contributors
+# SPDX-FileCopyrightText: 2020-2026 Nicotine+ Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import time
@@ -54,7 +54,7 @@ class Statistics(Dialog):
         }
 
         super().__init__(
-            parent=application.window,
+            application=application,
             content_box=self.container,
             show_callback=self.on_show,
             title=_("Transfer Statistics"),
@@ -105,7 +105,7 @@ class Statistics(Dialog):
     def on_reset_statistics(self, *_args):
 
         OptionDialog(
-            parent=self,
+            application=self.application,
             title=_("Reset Transfer Statistics?"),
             message=_("Do you really want to reset transfer statistics?"),
             buttons=[

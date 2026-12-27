@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2020-2025 Nicotine+ Contributors
+# SPDX-FileCopyrightText: 2020-2026 Nicotine+ Contributors
 # SPDX-FileCopyrightText: 2020 Lene Preuss <lene.preuss@gmail.com>
 # SPDX-FileCopyrightText: 2016-2017 Michael Labouebe <gfarmerfr@free.fr>
 # SPDX-FileCopyrightText: 2007 daelstorm <daelstorm@gmail.com>
@@ -6,8 +6,16 @@
 # SPDX-FileCopyrightText: 2001-2003 Alexander Kanavin
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+from __future__ import annotations
+
 import os
 import sys
+
+from collections.abc import Callable, Iterable
+from typing import Literal, ParamSpec, TextIO, TypeVar
+
+T = TypeVar("T")
+P = ParamSpec("P")
 
 UINT32_LIMIT = 4294967295
 UINT64_LIMIT = 18446744073709551615
@@ -131,50 +139,41 @@ REPLACEMENTCHAR = "_"
 TRANSLATE_PUNCTUATION = str.maketrans(dict.fromkeys(PUNCTUATION, " "))
 
 
-def clean_file(basename):
+def clean_file(part: str) -> str:
+    """Sanitizes a file path component."""
 
     for char in ILLEGALFILECHARS:
-        if char in basename:
-            basename = basename.replace(char, REPLACEMENTCHAR)
+        if char in part:
+            part = part.replace(char, REPLACEMENTCHAR)
 
-    # Filename can never end with a period or space on Windows machines
-    basename = basename.rstrip(". ")
+    # Path component can never end with a period or space on Windows machines.
+    # Also remove . and .. path traversal components.
+    part_stripped = part.lstrip(" ").rstrip(". ")
 
-    if not basename:
-        basename = REPLACEMENTCHAR
+    if not part_stripped:
+        part_stripped = REPLACEMENTCHAR * len(part)
 
-    return basename
+    return part_stripped
 
 
-def clean_path(path):
+def safe_path_join(base_path: str, *parts: str) -> str:
+    """Safely joins a path, by removing illegal path characters and path
+    traversal components from provided parts."""
 
-    path = os.path.normpath(path)
+    base_path = os.path.abspath(base_path)
+    path = os.path.join(base_path, *(clean_file(part) for part in parts if part))
 
-    # Without hacks it is (up to Vista) not possible to have more
-    # than 26 drives mounted, so we can assume a '[a-zA-Z]:\' prefix
-    # for drives - we shouldn't escape that
-    drive = ""
-
-    if len(path) >= 3 and path[1] == ":" and path[2] == os.sep:
-        drive = path[:3]
-        path = path[3:]
-
-    for char in ILLEGALPATHCHARS:
-        if char in path:
-            path = path.replace(char, REPLACEMENTCHAR)
-
-    path = "".join([drive, path])
-
-    # Path can never end with a period or space on Windows machines
-    path = path.rstrip(". ")
+    # Final containment check, just in case.
+    if os.path.commonpath([base_path, path]) != base_path:
+        path = base_path
 
     return path
 
 
-def encode_path(path, prefix=True):
+def encode_path(path: str, prefix: bool = True) -> bytes:
     """Converts a file path to bytes for processing by the system.
 
-    On Windows, also append prefix to enable extended-length path.
+    On Windows, also prepend prefix to enable extended-length path.
     """
 
     if sys.platform == "win32" and prefix:
@@ -188,7 +187,7 @@ def encode_path(path, prefix=True):
     return path.encode("utf-8")
 
 
-def human_duration_approx(seconds):
+def human_duration_approx(seconds: float) -> str:
     """Returns a string for an approximatation of any amount of time in a
     sensible unit of measurement, for use where precision isn't required."""
 
@@ -212,7 +211,7 @@ def human_duration_approx(seconds):
     return ngettext("%(num)s day", "%(num)s days", days) % {"num": humanize(days)}
 
 
-def human_length(seconds):
+def human_length(seconds: float) -> str:
     """Returns a string for exact ISO 8601 timestamp for track playing length
     when appropriate, approximate length otherwise."""
 
@@ -229,7 +228,7 @@ def human_length(seconds):
     return f"{minutes}:{seconds:02d}"
 
 
-def _human_speed_or_size(number, unit=None):
+def _human_speed_or_size(number: int, unit: Literal["B"] | None = None) -> str:
 
     if unit == "B":
         return humanize(number)
@@ -246,19 +245,21 @@ def _human_speed_or_size(number, unit=None):
     return str(number)
 
 
-def human_speed(speed):
+def human_speed(speed: int) -> str:
     return _human_speed_or_size(speed) + "/s"
 
 
-def human_size(filesize, unit=None):
+def human_size(filesize: int, unit: Literal["B"] | None = None) -> str:
     return _human_speed_or_size(filesize, unit)
 
 
-def humanize(number):
+def humanize(number: float) -> str:
     return f"{number:n}"
 
 
-def factorize(filesize, base=1024):
+def factorize(
+    filesize: str, base: int = 1024
+) -> tuple[int | None, int | None]:
     """Converts filesize string with a given unit into raw integer size,
     defaults to binary for "k", "m", "g" suffixes (KiB, MiB, GiB)"""
 
@@ -296,7 +297,9 @@ def factorize(filesize, base=1024):
         return None, factor
 
 
-def truncate_string_byte(string, byte_limit, encoding="utf-8", ellipsize=False):
+def truncate_string_byte(
+    string: str, byte_limit: int, encoding: str = "utf-8", ellipsize: bool = False
+) -> str:
     """Truncates a string to fit inside a byte limit."""
 
     string_bytes = string.encode(encoding)
@@ -314,7 +317,7 @@ def truncate_string_byte(string, byte_limit, encoding="utf-8", ellipsize=False):
     return string_bytes.decode(encoding, "ignore")
 
 
-def unescape(string):
+def unescape(string: str) -> str:
     """Removes quotes from the beginning and end of strings, and unescapes
     it."""
 
@@ -329,7 +332,7 @@ def unescape(string):
     return string
 
 
-def find_whole_word(word, text):
+def find_whole_word(word: str, text: str) -> int:
     """Returns start position of a whole word that is not in a subword."""
 
     if word not in text:
@@ -351,7 +354,7 @@ def find_whole_word(word, text):
     return start if whole else -1
 
 
-def censor_text(text, censored_patterns, filler="*"):
+def censor_text(text: str, censored_patterns: Iterable[str], filler: str = "*") -> str:
 
     for word in censored_patterns:
         word = str(word).strip().lower()
@@ -364,7 +367,7 @@ def censor_text(text, censored_patterns, filler="*"):
     return text
 
 
-def replace_text(text, replacements):
+def replace_text(text: str, replacements: dict[str, str]) -> str:
 
     for word, replacement in replacements.items():
         word = str(word).strip()
@@ -376,8 +379,8 @@ def replace_text(text, replacements):
     return text
 
 
-def execute_command(command, replacement=None, background=True, returnoutput=False,
-                    hidden=False, placeholder="$"):
+def execute_command(command: str, replacement: str | None = None, background: bool = True,
+                    returnoutput: bool = False, hidden: bool = False, placeholder: str = "$") -> bytes | Literal[True]:
     """Executes a string with commands, with partial support for bash-style
     quoting and pipes.
 
@@ -434,7 +437,7 @@ def execute_command(command, replacement=None, background=True, returnoutput=Fal
             background = True
 
     unparsed = command
-    arguments = []
+    arguments: list[str] = []
 
     while unparsed.count('"') > 1:
 
@@ -449,8 +452,8 @@ def execute_command(command, replacement=None, background=True, returnoutput=Fal
         arguments += unparsed.split(" ")
 
     # arguments is now: ['C:\Program Files\WinAmp\WinAmp.exe', '--xforce', '--title=My Title', '$', '|', 'flite', '-t']
-    subcommands = []
-    current = []
+    subcommands: list[list[str]] = []
+    current: list[str] = []
 
     for argument in arguments:
         if argument == "|":
@@ -463,7 +466,7 @@ def execute_command(command, replacement=None, background=True, returnoutput=Fal
 
     # subcommands is now: [['C:\Program Files\WinAmp\WinAmp.exe', '--xforce', '--title=My Title', '$'], ['flite', '-t']]
     if replacement:
-        for i, _ in enumerate(subcommands):
+        for i, _subcommand in enumerate(subcommands):
             subcommands[i] = [x.replace(placeholder, replacement) for x in subcommands[i]]
 
     # Chaining commands...
@@ -471,7 +474,7 @@ def execute_command(command, replacement=None, background=True, returnoutput=Fal
     if returnoutput:
         finalstdout = PIPE
 
-    procs = []
+    procs: list[Popen[bytes]] = []
 
     try:
         if len(subcommands) == 1:  # no need to fool around with pipes
@@ -490,12 +493,16 @@ def execute_command(command, replacement=None, background=True, returnoutput=Fal
             procs[-1].wait()
 
     except Exception as error:
-        command = subcommands[len(procs)]
+        subcommand = subcommands[len(procs)]
         command_no = len(procs) + 1
         num_commands = len(subcommands)
-        raise RuntimeError(
-            f"Problem while executing command {command} ({command_no} of "
-            f"{num_commands}): {error}") from error
+        raise RuntimeError(_("Error while executing command %(command)s (%(command_no)s of "
+                             "%(num_commands)s: %(error)s") % {
+            "command": command,
+            "command_no": command_no,
+            "num_commands": num_commands,
+            "error": error
+        }) from error
 
     if not returnoutput:
         return True
@@ -503,7 +510,7 @@ def execute_command(command, replacement=None, background=True, returnoutput=Fal
     return procs[-1].communicate()[0]
 
 
-def _try_open_uri(uri):
+def _try_open_uri(uri: str) -> None:
 
     if sys.platform not in {"darwin", "win32"}:
         try:
@@ -518,10 +525,11 @@ def _try_open_uri(uri):
     import webbrowser
 
     if not webbrowser.open(uri):
-        raise webbrowser.Error("No known URI provider available")
+        raise webbrowser.Error(_("No known URI provider available"))
 
 
-def _open_path(path, is_folder=False, create_folder=False, create_file=False):
+def _open_path(path: str | None, is_folder: bool = False, create_folder: bool = False,
+               create_file: bool = False) -> bool:
     """Currently used to either open a folder or play an audio file.
 
     Tries to run a user-specified command first, and falls back to the system
@@ -535,8 +543,10 @@ def _open_path(path, is_folder=False, create_folder=False, create_file=False):
         from pynicotine.config import config
 
         path = os.path.abspath(path)
+        basename = os.path.basename(path)
         path_encoded = encode_path(path)
-        _path, separator, extension = path.rpartition(".")
+        _basename_no_extension, separator, extension = basename.rpartition(".")
+        extension = extension.lower()
         protocol_command = None
         protocol_handlers = config.sections["urls"]["protocols"]
         file_manager_command = config.sections["ui"]["filemanager"]
@@ -579,7 +589,7 @@ def _open_path(path, is_folder=False, create_folder=False, create_file=False):
                     # Create empty file
                     pass
             else:
-                raise FileNotFoundError("File path does not exist")
+                raise FileNotFoundError(_("File path does not exist"))
 
         if is_folder and "$" in file_manager_command:
             execute_command(file_manager_command, path)
@@ -604,15 +614,15 @@ def _open_path(path, is_folder=False, create_folder=False, create_file=False):
     return True
 
 
-def open_file_path(file_path, create_file=False):
+def open_file_path(file_path: str, create_file: bool = False) -> bool:
     return _open_path(path=file_path, create_file=create_file)
 
 
-def open_folder_path(folder_path, create_folder=False):
+def open_folder_path(folder_path: str, create_folder: bool = False) -> bool:
     return _open_path(path=folder_path, is_folder=True, create_folder=create_folder)
 
 
-def open_uri(uri):
+def open_uri(uri: str) -> bool:
     """Open a URI in an external (web) browser."""
 
     from pynicotine.config import config
@@ -622,7 +632,7 @@ def open_uri(uri):
             uri = "http://" + uri
 
         # Situation 1, user defined a way of handling the protocol
-        protocol = uri[:uri.find(":")]
+        protocol = uri[:uri.find(":")].lower()
 
         if not protocol.startswith(".") and protocol not in {"audio", "image", "video", "document", "text", "archive"}:
             protocol_handlers = config.sections["urls"]["protocols"]
@@ -649,7 +659,7 @@ def open_uri(uri):
     return False
 
 
-def load_file(file_path, load_func, use_old_file=False):
+def load_file(file_path: str, load_func: Callable[[str], T], use_old_file: bool = False) -> T | None:
 
     try:
         if use_old_file:
@@ -659,11 +669,11 @@ def load_file(file_path, load_func, use_old_file=False):
             file_path_encoded = encode_path(file_path)
 
             if not os.path.isfile(file_path_encoded):
-                raise OSError("*.old file is present but main file is missing")
+                raise OSError(_("*.old file is present but main file is missing"))
 
             if os.path.getsize(file_path_encoded) <= 0:
                 # Empty files should be considered broken/corrupted
-                raise OSError("*.old file is present but main file is empty")
+                raise OSError(_("*.old file is present but main file is empty"))
 
         return load_func(file_path)
 
@@ -680,7 +690,7 @@ def load_file(file_path, load_func, use_old_file=False):
     return None
 
 
-def write_file_and_backup(path, callback, protect=False):
+def write_file_and_backup(path: str, callback: Callable[[TextIO], None], protect: bool = False) -> None:
 
     from pynicotine.logfacility import log
 
@@ -703,8 +713,7 @@ def write_file_and_backup(path, callback, protect=False):
         return
 
     # Save new file
-    if protect:
-        oldumask = os.umask(0o077)
+    old_umask = os.umask(0o077) if protect else None
 
     try:
         with open(path_encoded, "w", encoding="utf-8") as file_handle:
@@ -733,14 +742,15 @@ def write_file_and_backup(path, callback, protect=False):
                 "error": second_error
             })
 
-    if protect:
-        os.umask(oldumask)
+    finally:
+        if old_umask is not None:
+            os.umask(old_umask)
 
 
 # Debugging #
 
 
-def debug(*args):
+def debug(*args: object) -> None:
     """Prints debugging info."""
 
     from pynicotine.logfacility import log
@@ -749,17 +759,18 @@ def debug(*args):
     log.add("*" * 8, truncated_args)
 
 
-def strace(function):
+def strace(function: Callable[P, T]) -> Callable[P, T]:
     """Decorator for debugging."""
 
-    from itertools import chain
     from pynicotine.logfacility import log
 
-    def newfunc(*args, **kwargs):
+    def newfunc(*args: P.args, **kwargs: P.kwargs) -> T:
         name = function.__name__
-        log.add(f"{name}({', '.join(repr(x) for x in chain(args, list(kwargs.values())))})")
+        arguments = ', '.join(repr(x) for x in (*args, *kwargs.values()))
+
+        log.add(f"{name}({arguments})")
         retvalue = function(*args, **kwargs)
-        log.add(f"{name}({', '.join(repr(x) for x in chain(args, list(kwargs.values())))}): {repr(retvalue)}")
+        log.add(f"{name}({arguments}): {retvalue!r}")
         return retvalue
 
     return newfunc

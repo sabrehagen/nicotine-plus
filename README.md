@@ -1,5 +1,5 @@
 <!--
-  SPDX-FileCopyrightText: 2013-2025 Nicotine+ Contributors
+  SPDX-FileCopyrightText: 2013-2026 Nicotine+ Contributors
   SPDX-License-Identifier: GPL-3.0-or-later
 -->
 
@@ -11,11 +11,13 @@
 Nicotine+ is a graphical client for the [Soulseek](https://www.slsknet.org/news/)
 peer-to-peer network.
 
-Nicotine+ aims to be a lightweight, pleasant, free and open source (FOSS)
-alternative to the official Soulseek client, while also providing a
-comprehensive set of features.
+Share files, chat, and find people with similar interests. Nicotine+
+is user-friendly, fast, free, and open source. It provides features
+and refinements that focus on usability, while remaining compatible
+with other Soulseek clients.
 
-Nicotine+ is written in Python and uses GTK for its graphical user interface.
+Nicotine+ is written in Python, and uses GTK for its graphical user
+interface.
 
 Check out the [screenshots](data/screenshots/SCREENSHOTS.md)
 and [source code](https://github.com/nicotine-plus/nicotine-plus).
@@ -23,12 +25,12 @@ and [source code](https://github.com/nicotine-plus/nicotine-plus).
 
 ## Download
 
-The current stable version of Nicotine+ is 3.3.10, released on March 10, 2025.
+The current stable version of Nicotine+ is 3.3.11, released on September 16, 2026.
 See the [release notes](NEWS.md).
 
 Downloads are available for:
 
- - [GNU/Linux, *BSD, Haiku and Solaris](doc/DOWNLOADS.md#gnulinux-bsd-haiku-solaris)
+ - [GNU/Linux, *BSD, Haiku and illumos](doc/DOWNLOADS.md#gnulinux-bsd-haiku-illumos)
  - [Windows](doc/DOWNLOADS.md#windows)
  - [macOS](doc/DOWNLOADS.md#macos)
 
@@ -50,6 +52,8 @@ involved:
      – Implement bug fixes, enhancements or new features
  - [IRC Channel](https://web.libera.chat/?channel=#nicotine+)
      – Chat in the #nicotine+ IRC channel on [Libera.Chat](https://libera.chat/)
+
+Every participant must follow the rules in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 
 ## Where did the name Nicotine come from?
@@ -85,4 +89,4 @@ Nicotine+ is free and open source software, released under the terms of the
 [GNU General Public License v3.0 or later](https://www.gnu.org/licenses/gpl-3.0-standalone.html).
 Nicotine+ exists thanks to its [authors](AUTHORS.md).
 
-© 2001–2025 Nicotine+, Nicotine and PySoulSeek Contributors
+© 2001–2026 Nicotine+, Nicotine and PySoulSeek Contributors

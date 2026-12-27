@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2020-2025 Nicotine+ Contributors
+# SPDX-FileCopyrightText: 2020-2026 Nicotine+ Contributors
 # SPDX-FileCopyrightText: 2016-2017 Michael Labouebe <gfarmerfr@free.fr>
 # SPDX-FileCopyrightText: 2013 SeeSchloss <see@seos.fr>
 # SPDX-FileCopyrightText: 2009-2010 quinox <quinox@users.sf.net>
@@ -34,8 +34,6 @@ from pynicotine.gtkgui.widgets.theme import add_css_class
 from pynicotine.gtkgui.widgets.theme import get_file_type_icon_name
 from pynicotine.gtkgui.widgets.theme import remove_css_class
 from pynicotine.gtkgui.widgets.treeview import TreeView
-from pynicotine.slskmessages import ConnectionType
-from pynicotine.slskmessages import FileListMessage
 from pynicotine.slskmessages import UserStatus
 from pynicotine.utils import human_size
 from pynicotine.utils import humanize
@@ -70,12 +68,13 @@ class UserBrowses(IconNotebook):
 
         # Events
         for event_name, callback in (
-            ("peer-connection-closed", self.peer_connection_error),
-            ("peer-connection-error", self.peer_connection_error),
             ("quit", self.quit),
             ("server-disconnect", self.server_disconnect),
+            ("shared-file-list-failed", self.shared_file_list_failed),
             ("shared-file-list-progress", self.shared_file_list_progress),
             ("shared-file-list-response", self.shared_file_list),
+            ("shared-file-list-save-failed", self.shared_file_list_save_failed),
+            ("shared-file-list-saved", self.shared_file_list_saved),
             ("user-browse-remove-user", self.remove_user),
             ("user-browse-show-user", self.show_user),
             ("user-status", self.user_status)
@@ -132,15 +131,15 @@ class UserBrowses(IconNotebook):
         else:
             core.userbrowse.browse_user(entry_text)
 
-    def show_user(self, user, path=None, new_request=False, switch_page=True):
+    def show_user(self, username, path=None, new_request=False, switch_page=True):
 
-        page = self.pages.get(user)
+        page = self.pages.get(username)
 
         if page is None:
-            self.pages[user] = page = UserBrowse(self, user)
+            self.pages[username] = page = UserBrowse(self, username)
 
-            self.append_page(page.container, user, focus_callback=page.on_focus,
-                             close_callback=page.on_close, user=user)
+            self.append_page(page.container, username, focus_callback=page.on_focus,
+                             close_callback=page.on_close, username=username)
             page.set_label(self.get_tab_label_inner(page.container))
 
         if switch_page:
@@ -154,41 +153,52 @@ class UserBrowses(IconNotebook):
         page.queued_path = path
         page.browse_queued_path()
 
-    def remove_user(self, user):
-
-        page = self.pages.get(user)
-
-        if page is None:
-            return
-
-        page.clear()
-        self.remove_page(page.container, page_args=(user,))
-        del self.pages[user]
-        page.destroy()
-
-    def peer_connection_error(self, username, conn_type, **_unused):
+    def remove_user(self, username):
 
         page = self.pages.get(username)
 
         if page is None:
             return
 
-        if conn_type == ConnectionType.PEER:
-            page.peer_connection_error()
+        page.clear()
+        self.remove_page(page.container, page_args=(username,))
+        del self.pages[username]
+        page.destroy()
 
     def user_status(self, msg):
 
-        page = self.pages.get(msg.user)
+        page = self.pages.get(msg.username)
 
         if page is not None:
-            self.set_user_status(page.container, msg.user, msg.status)
+            self.set_user_status(page.container, msg.username, msg.status)
 
-    def shared_file_list_progress(self, user, _sock, position, total):
+    def shared_file_list_failed(self, username, is_offline=False, disk_error=None):
 
-        page = self.pages.get(user)
+        page = self.pages.get(username)
+
+        if page is not None:
+            page.shared_file_list_failed(is_offline, disk_error)
+
+    def shared_file_list_progress(self, username, _sock, position, total):
+
+        page = self.pages.get(username)
 
         if page is not None:
             page.shared_file_list_progress(position, total)
+
+    def shared_file_list_save_failed(self, username, file_path, error):
+
+        page = self.pages.get(username)
+
+        if page is not None:
+            page.shared_file_list_save_failed(file_path, error)
+
+    def shared_file_list_saved(self, username, file_path):
+
+        page = self.pages.get(username)
+
+        if page is not None:
+            page.shared_file_list_saved(file_path)
 
     def shared_file_list(self, msg):
 
@@ -198,13 +208,13 @@ class UserBrowses(IconNotebook):
             page.shared_file_list(msg)
 
     def server_disconnect(self, *_args):
-        for user, page in self.pages.items():
-            self.set_user_status(page.container, user, UserStatus.OFFLINE)
+        for username, page in self.pages.items():
+            self.set_user_status(page.container, username, UserStatus.OFFLINE)
 
 
 class UserBrowse:
 
-    def __init__(self, userbrowses, user):
+    def __init__(self, userbrowses, username):
 
         (
             self.container,
@@ -220,6 +230,9 @@ class UserBrowse:
             self.refresh_button,
             self.retry_button,
             self.save_button,
+            self.save_icon,
+            self.save_spinner,
+            self.save_success_icon,
             self.search_button,
             self.search_entry,
             self.search_entry_revealer,
@@ -228,11 +241,12 @@ class UserBrowse:
 
         self.userbrowses = userbrowses
         self.window = userbrowses.window
-        self.user = user
+        self.username = username
         self.indeterminate_progress = False
         self.refreshing = False
         self.local_permission_level = None
         self.queued_path = None
+        self.save_button_timer_id = None
 
         self.active_folder_path = None
         self.selected_files = {}
@@ -265,7 +279,7 @@ class UserBrowse:
 
         # Popup Menu (folder_tree_view)
         self.user_popup_menu = UserPopupMenu(
-            self.window.application, callback=self.on_tab_popup, username=user, tab_name="userbrowse"
+            self.window.application, callback=self.on_tab_popup, username=username, tab_name="userbrowse"
         )
         self.user_popup_menu.add_items(
             ("", None),
@@ -277,7 +291,7 @@ class UserBrowse:
         self.folder_popup_menu = PopupMenu(self.window.application, self.folder_tree_view.widget,
                                            self.on_folder_popup_menu)
 
-        if user == config.sections["server"]["login"]:
+        if username == config.sections["server"]["login"]:
             self.folder_popup_menu.add_items(
                 ("#" + "upload_folder", self.on_upload_folder),
                 ("#" + "upload_folder_recursive", self.on_upload_folder_recursive),
@@ -360,7 +374,7 @@ class UserBrowse:
         self.file_popup_menu = FilePopupMenu(
             self.window.application, parent=self.file_list_view.widget, callback=self.on_file_popup_menu
         )
-        if user == config.sections["server"]["login"]:
+        if username == config.sections["server"]["login"]:
             self.file_popup_menu.add_items(
                 ("#" + "upload_files", self.on_upload_files),
                 ("", None)
@@ -440,6 +454,10 @@ class UserBrowse:
 
     def destroy(self):
 
+        if self.save_button_timer_id is not None:
+            GLib.Source.remove(self.save_button_timer_id)
+            self.save_button_timer_id = None
+
         for menu in self.popup_menus:
             menu.destroy()
 
@@ -470,7 +488,7 @@ class UserBrowse:
     def rebuild_model(self):
 
         self.clear_model()
-        browsed_user = core.userbrowse.users[self.user]
+        browsed_user = core.userbrowse.users[self.username]
 
         if browsed_user.num_folders is None or browsed_user.shared_size is None:
             return
@@ -500,6 +518,7 @@ class UserBrowse:
         add_row = self.folder_tree_view.add_row
         query = self.query
         private_template = _("[PRIVATE]  %s")
+        has_files_template = _("%s  ·")
 
         for folder_path, files in reversed(list(folders.items())):
             current_path = parent = None
@@ -507,8 +526,8 @@ class UserBrowse:
             skip_folder = (query and query not in folder_path.lower())
 
             if skip_folder:
-                for file_info in files:
-                    if query in file_info[1].lower():
+                for file_data in files:
+                    if query in file_data.path.lower():
                         skip_folder = False
 
             if skip_folder:
@@ -532,6 +551,9 @@ class UserBrowse:
 
                 if private:
                     subfolder = private_template % subfolder
+
+                if current_path in folders and folders[current_path]:
+                    subfolder = has_files_template % subfolder
 
                 parent = add_row(
                     [subfolder, current_path], select_row=False, parent_iterator=parent
@@ -574,12 +596,7 @@ class UserBrowse:
 
     def shared_file_list(self, msg):
 
-        # Always accept file list loaded from disk, but not unsolicited file list messages from
-        # online users
-        if not self.refreshing and msg.sock is not None:
-            return
-
-        is_empty = (not msg.list and not msg.privatelist)
+        is_empty = (not msg.public_folders and not msg.private_folders)
         self.local_permission_level = msg.permission_level
 
         self.rebuild_model()
@@ -596,19 +613,23 @@ class UserBrowse:
 
         self.set_finished()
 
-    def peer_connection_error(self):
+    def shared_file_list_failed(self, is_offline=False, disk_error=None):
 
-        if not self.refreshing:
-            return
+        retry_enabled = True
 
-        if core.users.statuses.get(self.user, UserStatus.OFFLINE) == UserStatus.OFFLINE:
-            error_message = _("Cannot request information from the user, since they are offline.")
+        if disk_error is not None:
+            error_message = _("Failed to load shares from disk: %(error)s") % {"error": disk_error}
+            retry_enabled = False
+
+        elif is_offline:
+            error_message = _("Cannot request information from the user, since they are offline")
+
         else:
             error_message = _("Cannot request information from the user, possibly due to "
-                              "a closed listening port or temporary connectivity issue.")
+                              "a closed listening port or temporary connectivity issue")
 
         self.info_bar.show_error_message(error_message)
-        self.retry_button.set_visible(True)
+        self.retry_button.set_visible(retry_enabled)
         self.set_finished()
 
     def pulse_progress(self, repeat=True):
@@ -620,9 +641,6 @@ class UserBrowse:
         return repeat
 
     def shared_file_list_progress(self, position, total):
-
-        if not self.refreshing:
-            return
 
         self.indeterminate_progress = False
 
@@ -646,10 +664,6 @@ class UserBrowse:
         self.indeterminate_progress = self.refreshing = True
         self.info_bar.set_visible(False)
 
-        if core.users.login_status == UserStatus.OFFLINE and self.user != config.sections["server"]["login"]:
-            self.peer_connection_error()
-            return
-
         self.progress_bar.get_parent().set_reveal_child(True)
         self.progress_bar.pulse()
         GLib.timeout_add(320, self.pulse_progress, False)
@@ -657,6 +671,32 @@ class UserBrowse:
 
         self.refresh_button.set_sensitive(False)
         self.save_button.set_sensitive(False)
+
+    def shared_file_list_save_failed(self, _file_path, _error):
+
+        stack = self.save_icon.get_parent()
+        stack.set_visible_child(self.save_icon)
+
+        self.save_spinner.stop()
+
+    def shared_file_list_saved(self, _file_path):
+
+        stack = self.save_success_icon.get_parent()
+        stack.set_visible_child(self.save_success_icon)
+
+        self.save_spinner.stop()
+
+        def reset_button():
+
+            self.save_button_timer_id = None
+
+            stack = self.save_icon.get_parent()
+            stack.set_visible_child(self.save_icon)
+
+        if self.save_button_timer_id is not None:
+            GLib.Source.remove(self.save_button_timer_id)
+
+        self.save_button_timer_id = GLib.timeout_add(2000, reset_button)
 
     def set_finishing(self):
 
@@ -678,7 +718,9 @@ class UserBrowse:
 
     def populate_path_bar(self, folder_path=""):
 
-        for widget in list(self.path_bar):
+        old_widgets = list(self.path_bar)
+
+        for widget in old_widgets:
             self.path_bar.remove(widget)
 
         if not folder_path:
@@ -708,51 +750,49 @@ class UserBrowse:
                 ellipsize = Pango.EllipsizeMode.NONE
 
             button_label = Gtk.Label(label=folder, ellipsize=ellipsize, width_chars=width_chars, visible=True)
-
-            if index == len(folder_path_split) - 1:
-                button = Gtk.MenuButton(visible=True)
-                self.folder_popup_menu.set_menu_button(button)
-                add_css_class(button_label, "heading")
-
-                if GTK_API_VERSION >= 4:
-                    button.set_child(button_label)                              # pylint: disable=no-member
-                    button.set_always_show_arrow(True)                          # pylint: disable=no-member
-                    button.set_has_frame(False)                                 # pylint: disable=no-member
-                    button.set_create_popup_func(self.on_folder_popup_menu)     # pylint: disable=no-member
-
-                    inner_button = next(iter(button))
-                    button_label.set_mnemonic_widget(inner_button)
-                else:
-                    box = Gtk.Box(spacing=6, visible=True)
-                    arrow_icon = Gtk.Image(icon_name="pan-down-symbolic", visible=True)
-                    box.add(button_label)                                       # pylint: disable=no-member
-                    box.add(arrow_icon)                                         # pylint: disable=no-member
-
-                    button.add(box)                                             # pylint: disable=no-member
-                    button.connect("clicked", self.on_folder_popup_menu)
-
-                    button_label.set_mnemonic_widget(button)
-            else:
-                button = Gtk.Button(child=button_label, visible=True)
-                button.connect("clicked", self.on_path_bar_clicked, i_folder_path)
-                add_css_class(button_label, "normal")
-
-                button_label.set_mnemonic_widget(button)
+            button = Gtk.Button(child=button_label, visible=True)
+            button.connect("clicked", self.on_path_bar_clicked, i_folder_path)
+            button_label.set_mnemonic_widget(button)
 
             add_css_class(button, "flat")
             remove_css_class(button, "text-button")
 
-            if GTK_API_VERSION >= 4:
-                self.path_bar.append(button)  # pylint: disable=no-member
+            if index == len(folder_path_split) - 1:
+                container = Gtk.Box(visible=True)
+                menu_button = Gtk.MenuButton(tooltip_text=_("Folder Actions"), visible=True)
+                self.folder_popup_menu.set_menu_button(menu_button)
+
+                add_css_class(button_label, "heading")
+                add_css_class(menu_button, "narrow")
+
+                if GTK_API_VERSION >= 4:
+                    menu_button.set_has_frame(False)                                 # pylint: disable=no-member
+                    menu_button.set_create_popup_func(self.on_folder_popup_menu)     # pylint: disable=no-member
+
+                    container.append(button)                                         # pylint: disable=no-member
+                    container.append(menu_button)                                    # pylint: disable=no-member
+                    self.path_bar.append(container)                                  # pylint: disable=no-member
+                else:
+                    add_css_class(menu_button, "flat")
+                    menu_button.connect("clicked", self.on_folder_popup_menu)
+
+                    container.add(button)                                            # pylint: disable=no-member
+                    container.add(menu_button)                                       # pylint: disable=no-member
+                    self.path_bar.add(container)                                     # pylint: disable=no-member
             else:
-                self.path_bar.add(button)     # pylint: disable=no-member
+                add_css_class(button_label, "normal")
+
+                if GTK_API_VERSION >= 4:
+                    self.path_bar.append(button)  # pylint: disable=no-member
+                else:
+                    self.path_bar.add(button)     # pylint: disable=no-member
 
     def set_active_folder(self, folder_path):
 
         if self.active_folder_path == folder_path:
             return
 
-        browsed_user = core.userbrowse.users.get(self.user)
+        browsed_user = core.userbrowse.users.get(self.username)
 
         if browsed_user is None:
             # Redundant row selection event when closing tab, prevent crash
@@ -777,9 +817,12 @@ class UserBrowse:
         # Temporarily disable sorting for increased performance
         self.file_list_view.freeze()
 
-        for _code, basename, size, _ext, file_attributes, *_unused in reversed(files):
+        for file_data in reversed(files):
+            basename = file_data.path
+            size = file_data.size
+            file_attributes = file_data.attributes
             h_size = human_size(size, config.sections["ui"]["file_size_unit"])
-            h_quality, bitrate, h_length, length = FileListMessage.parse_audio_quality_length(size, file_attributes)
+            h_quality, bitrate, h_length, length = file_attributes.parse_quality_length(size)
 
             self.file_list_view.add_row([
                 get_file_type_icon_name(basename),
@@ -802,9 +845,9 @@ class UserBrowse:
 
         for iterator in self.file_list_view.get_selected_rows():
             basename = self.file_list_view.get_row_value(iterator, "filename")
-            filesize = self.file_list_view.get_row_value(iterator, "size_data")
+            file_size = self.file_list_view.get_row_value(iterator, "size_data")
 
-            self.selected_files[basename] = filesize
+            self.selected_files[basename] = file_size
 
     def get_selected_folder_path(self):
 
@@ -920,7 +963,7 @@ class UserBrowse:
 
         num_folders = self.folder_tree_view.get_num_selected_rows()
 
-        if self.user == config.sections["server"]["login"]:
+        if self.username == config.sections["server"]["login"]:
             self.folder_popup_menu.update_item_label(
                 "upload_folder",
                 _("Upload _Folder…") if num_folders == 1 else _("Upload _Folders…")
@@ -944,7 +987,7 @@ class UserBrowse:
 
         for iterator in self.folder_tree_view.get_selected_rows():
             folder_path = self.folder_tree_view.get_row_value(iterator, "folder_path_data")
-            core.userbrowse.download_folder(self.user, folder_path)
+            core.userbrowse.download_folder(self.username, folder_path)
 
     def on_download_folder_recursive(self, *_args):
 
@@ -959,12 +1002,19 @@ class UserBrowse:
                 continue
 
             for folder_path, files in core.userbrowse.iter_matching_folders(
-                selected_folder_path, browsed_user=core.userbrowse.users[self.user], recurse=True
+                selected_folder_path, browsed_user=core.userbrowse.users[self.username], recurse=True
             ):
-                for _code, basename, file_size, _ext, file_attributes, *_unused in files:
-                    file_path = "\\".join([folder_path, basename])
+                for file_data in files:
+                    file_path = "\\".join([folder_path, file_data.path])
 
-                    data.append((self.user, file_path, file_size, file_attributes, selected, selected_folder_path))
+                    data.append((
+                        self.username,
+                        file_path,
+                        file_data.size,
+                        file_data.attributes,
+                        selected,
+                        selected_folder_path
+                    ))
 
             prev_folder_path = selected_folder_path
 
@@ -980,9 +1030,9 @@ class UserBrowse:
             # Tab was closed
             return
 
-        user = dialog.get_entry_value().strip()
+        username = dialog.get_entry_value().strip()
 
-        if not user:
+        if not username:
             return
 
         prev_folder_path = None
@@ -996,11 +1046,11 @@ class UserBrowse:
                 continue
 
             if not sent_upload_notification:
-                core.userbrowse.send_upload_attempt_notification(user)
+                core.userbrowse.send_upload_attempt_notification(username)
                 sent_upload_notification = True
 
             core.userbrowse.upload_folder(
-                user, folder_path, local_browsed_user=core.userbrowse.users[self.user], recurse=recurse)
+                username, folder_path, local_browsed_user=core.userbrowse.users[self.username], recurse=recurse)
 
             prev_folder_path = folder_path
 
@@ -1016,7 +1066,7 @@ class UserBrowse:
             str_title = _("Upload Folder To User") if num_folders == 1 else _("Upload Folders To User")
 
         EntryDialog(
-            parent=self.window,
+            application=self.window.application,
             title=str_title,
             message=_("Enter the name of the user you want to upload to:"),
             action_button_label=_("_Upload"),
@@ -1034,7 +1084,7 @@ class UserBrowse:
 
     def on_copy_folder_url(self, *_args):
         folder_path = self.get_selected_folder_path()
-        folder_url = core.userbrowse.get_soulseek_url(self.user, folder_path)
+        folder_url = core.userbrowse.get_soulseek_url(self.username, folder_path)
         clipboard.copy_text(folder_url)
 
     # Key Bindings (folder_tree_view) #
@@ -1088,7 +1138,7 @@ class UserBrowse:
     def on_folder_transfer_recursive_accelerator(self, *_args):
         """Ctrl+Enter - Upload Folder & Subfolders, Download Folder & Subfolders."""
 
-        if self.user == config.sections["server"]["login"]:
+        if self.username == config.sections["server"]["login"]:
             self.on_upload_folder_recursive()
         else:
             self.on_download_folder_recursive()
@@ -1098,7 +1148,7 @@ class UserBrowse:
     def on_folder_transfer_accelerator(self, *_args):
         """Shift+Ctrl+Enter - Upload Folder, Download Folder (without prompt)."""
 
-        if self.user == config.sections["server"]["login"]:
+        if self.username == config.sections["server"]["login"]:
             self.on_upload_folder()
         else:
             self.on_download_folder()  # without prompt
@@ -1108,7 +1158,7 @@ class UserBrowse:
     def on_folder_open_manager_accelerator(self, *_args):
         """Ctrl+Alt+Enter - Open folder in File Manager."""
 
-        if self.user != config.sections["server"]["login"]:
+        if self.username != config.sections["server"]["login"]:
             return False
 
         self.on_file_manager()
@@ -1125,8 +1175,8 @@ class UserBrowse:
 
         # Always include bitrate in tooltip
         size = treeview.get_row_value(iterator, "size_data")
-        h_quality, _bitrate, _h_length, _length = FileListMessage.parse_audio_quality_length(
-            size, file_attributes, always_show_bitrate=True)
+        h_quality, _bitrate, _h_length, _length = file_attributes.parse_quality_length(
+            size, always_show_bitrate=True)
 
         return h_quality
 
@@ -1137,7 +1187,7 @@ class UserBrowse:
         num_files = len(self.selected_files)
         menu.set_num_selected_files(num_files)
 
-        if self.user == config.sections["server"]["login"]:
+        if self.username == config.sections["server"]["login"]:
             menu.update_item_label(
                 "upload_files",
                 _("Up_load File…") if num_files == 1 else _("Up_load Files…")
@@ -1158,7 +1208,7 @@ class UserBrowse:
     def on_download_files(self, *_args, download_folder_path=None):
 
         folder_path = self.active_folder_path
-        browsed_user = core.userbrowse.users[self.user]
+        browsed_user = core.userbrowse.users[self.username]
 
         files = browsed_user.public_folders.get(folder_path)
 
@@ -1169,14 +1219,12 @@ class UserBrowse:
                 return
 
         for file_data in files:
-            _code, basename, *_unused = file_data
-
             # Find the wanted file
-            if self.selected_files and basename not in self.selected_files:
+            if self.selected_files and file_data.path not in self.selected_files:
                 continue
 
             core.userbrowse.download_file(
-                self.user, folder_path, file_data, download_folder_path=download_folder_path)
+                self.username, folder_path, file_data, download_folder_path=download_folder_path)
 
     def on_download_files_to_selected(self, selected_folder_paths, _data):
 
@@ -1190,7 +1238,7 @@ class UserBrowse:
     def on_download_files_to(self, *_args):
 
         FolderChooser(
-            parent=self.window,
+            application=self.window.application,
             title=_("Select Destination Folder for Files"),
             callback=self.on_download_files_to_selected,
             initial_folder=(
@@ -1205,21 +1253,21 @@ class UserBrowse:
             # Tab was closed
             return
 
-        user = dialog.get_entry_value().strip()
+        username = dialog.get_entry_value().strip()
         folder_path = self.active_folder_path
 
-        if not user or folder_path is None:
+        if not username or folder_path is None:
             return
 
-        core.userbrowse.send_upload_attempt_notification(user)
+        core.userbrowse.send_upload_attempt_notification(username)
 
-        for basename, size in self.selected_files.items():
-            core.userbrowse.upload_file(user, folder_path, (None, basename, size))
+        for basename in self.selected_files:
+            core.userbrowse.upload_file(username, folder_path, basename)
 
     def on_upload_files(self, *_args):
 
         EntryDialog(
-            parent=self.window,
+            application=self.window.application,
             title=_("Upload File To User") if len(self.selected_files) == 1 else ("Upload Files To User"),
             message=_("Enter the name of the user you want to upload to:"),
             action_button_label=_("_Upload"),
@@ -1246,11 +1294,11 @@ class UserBrowse:
         data = []
         selected_size = 0
         selected_length = 0
-        watched_user = core.users.watched.get(self.user)
+        watched_user = core.users.watched.get(self.username)
         speed = 0
 
         if watched_user is not None:
-            speed = watched_user.upload_speed or 0
+            speed = watched_user.stats.upload_speed or 0
 
         if all_files:
             prev_folder_path = None
@@ -1263,18 +1311,20 @@ class UserBrowse:
                     continue
 
                 for folder_path, files in core.userbrowse.iter_matching_folders(
-                    selected_folder_path, browsed_user=core.userbrowse.users[self.user], recurse=True
+                    selected_folder_path, browsed_user=core.userbrowse.users[self.username], recurse=True
                 ):
                     for file_data in files:
-                        _code, basename, file_size, _ext, file_attributes, *_unused = file_data
+                        basename = file_data.path
                         file_path = "\\".join([folder_path, basename])
+                        file_size = file_data.size
+                        file_attributes = file_data.attributes
                         selected_size += file_size
 
                         if file_attributes.length:
                             selected_length += file_attributes.length
 
                         data.append({
-                            "user": self.user,
+                            "user": self.username,
                             "file_path": file_path,
                             "basename": basename,
                             "virtual_folder_path": folder_path,
@@ -1296,14 +1346,14 @@ class UserBrowse:
                 selected_length += self.file_list_view.get_row_value(iterator, "length_data")
 
                 data.append({
-                    "user": self.user,
+                    "user": self.username,
                     "file_path": file_path,
                     "basename": basename,
                     "virtual_folder_path": selected_folder_path,
                     "speed": speed,
                     "size": file_size,
                     "file_attributes": self.file_list_view.get_row_value(iterator, "file_attributes_data"),
-                    "country_code": core.users.countries.get(self.user)
+                    "country_code": core.users.countries.get(self.username)
                 })
 
         if data:
@@ -1319,7 +1369,7 @@ class UserBrowse:
 
     def on_copy_file_url(self, *_args):
         file_path = self.get_selected_file_path()
-        file_url = core.userbrowse.get_soulseek_url(self.user, file_path)
+        file_url = core.userbrowse.get_soulseek_url(self.username, file_path)
         clipboard.copy_text(file_url)
 
     # Key Bindings (file_list_view) #
@@ -1328,7 +1378,7 @@ class UserBrowse:
 
         self.select_files()
 
-        if self.user == config.sections["server"]["login"]:
+        if self.username == config.sections["server"]["login"]:
             self.on_open_file()
         else:
             self.on_download_files()
@@ -1359,7 +1409,7 @@ class UserBrowse:
 
         self.select_files()
 
-        if self.user == config.sections["server"]["login"]:
+        if self.username == config.sections["server"]["login"]:
             if self.file_list_view.is_selection_empty():
                 self.on_upload_folder()
             else:
@@ -1379,7 +1429,7 @@ class UserBrowse:
 
         self.select_files()
 
-        if self.user == config.sections["server"]["login"]:
+        if self.username == config.sections["server"]["login"]:
             if self.file_list_view.is_selection_empty():
                 self.on_upload_folder()
             else:
@@ -1399,7 +1449,7 @@ class UserBrowse:
 
         self.select_files()  # support multi-select with Up/Dn keys
 
-        if self.user == config.sections["server"]["login"]:
+        if self.username == config.sections["server"]["login"]:
             self.on_open_file()
         else:
             self.on_download_files()
@@ -1409,7 +1459,7 @@ class UserBrowse:
     def on_file_open_manager_accelerator(self, *_args):
         """Ctrl+Alt+Enter - Open in File Manager."""
 
-        if self.user == config.sections["server"]["login"]:
+        if self.username == config.sections["server"]["login"]:
             self.on_file_manager()
 
         else:  # [user is not self]
@@ -1457,7 +1507,7 @@ class UserBrowse:
             self.path_bar_container.emit("scroll-child", Gtk.ScrollType.END, True)
 
     def on_user_statistics(self, *_args):
-        core.userbrowse.show_user_statistics(self.user)
+        core.userbrowse.show_user_statistics(self.username)
 
     def on_expand(self, *_args):
 
@@ -1507,7 +1557,17 @@ class UserBrowse:
             self.find_search_matches()
 
     def on_save(self, *_args):
-        core.userbrowse.save_shares_list_to_disk(self.user)
+
+        if self.save_button_timer_id is not None:
+            GLib.Source.remove(self.save_button_timer_id)
+            self.save_button_timer_id = None
+
+        self.save_spinner.start()
+
+        stack = self.save_spinner.get_parent()
+        stack.set_visible_child(self.save_spinner)
+
+        core.userbrowse.save_shares_list_to_disk(self.username)
 
     def on_refresh(self, *_args):
 
@@ -1518,11 +1578,11 @@ class UserBrowse:
         self.select_files()
         file_path = self.get_selected_file_path()
 
-        if self.user == config.sections["server"]["login"]:
+        if self.username == config.sections["server"]["login"]:
             core.userbrowse.browse_local_shares(
                 path=file_path, permission_level=self.local_permission_level, new_request=True)
         else:
-            core.userbrowse.browse_user(self.user, path=file_path, new_request=True)
+            core.userbrowse.browse_user(self.username, path=file_path, new_request=True)
 
     def on_focus(self):
 
@@ -1534,7 +1594,7 @@ class UserBrowse:
         return True
 
     def on_close(self, *_args):
-        core.userbrowse.remove_user(self.user)
+        core.userbrowse.remove_user(self.username)
 
     def on_close_all_tabs(self, *_args):
         self.userbrowses.remove_all_pages()

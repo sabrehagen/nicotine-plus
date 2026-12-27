@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2021-2023 Nicotine+ Contributors
+# SPDX-FileCopyrightText: 2021-2026 Nicotine+ Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 from pynicotine.pluginsystem import BasePlugin
@@ -18,6 +18,7 @@ class Plugin(BasePlugin):
         self.metasettings = {
             "player_radio": {
                 "description": "Choose an audio player",
+                "group": "Players",
                 "type": "radio",
                 "options": (
                     "Exaile",
@@ -27,6 +28,7 @@ class Plugin(BasePlugin):
             },
             "player_dropdown": {
                 "description": "Choose an audio player",
+                "group": "Players",
                 "type": "dropdown",
                 "options": (
                     "Exaile",

@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2020-2025 Nicotine+ Contributors
+# SPDX-FileCopyrightText: 2020-2026 Nicotine+ Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import os
@@ -11,7 +11,9 @@ from gi.repository import Pango
 
 from pynicotine.config import config
 from pynicotine.gtkgui.application import GTK_API_VERSION
+from pynicotine.gtkgui.widgets.dialogs import Dialog
 from pynicotine.gtkgui.widgets.theme import add_css_class
+from pynicotine.gtkgui.widgets.window import Window
 from pynicotine.utils import encode_path
 from pynicotine.utils import open_folder_path
 
@@ -20,7 +22,7 @@ class FileChooser:
 
     active_chooser = None  # Class variable keeping the file chooser object alive
 
-    def __init__(self, parent, callback, callback_data=None, title=_("Select a File"),
+    def __init__(self, application, callback, callback_data=None, title=_("Select a File"),
                  initial_folder=None, select_multiple=False):
 
         if initial_folder:
@@ -34,7 +36,7 @@ class FileChooser:
             except OSError:
                 pass
 
-        self.parent = parent
+        self.application = application
         self.callback = callback
         self.callback_data = callback_data
         self.select_multiple = select_multiple
@@ -58,7 +60,6 @@ class FileChooser:
             # GTK < 4.10
             self.using_new_api = False
             self.file_chooser = Gtk.FileChooserNative(
-                transient_for=parent.widget,
                 title=title,
                 select_multiple=select_multiple,
                 modal=True,
@@ -142,12 +143,19 @@ class FileChooser:
     def present(self):
 
         FileChooser.active_chooser = self
+        parent = self.application.window
+
+        for active_dialog in reversed(Window.active_dialogs):
+            if isinstance(active_dialog, Dialog):
+                parent = active_dialog
+                break
 
         if not self.using_new_api:
+            self.file_chooser.set_transient_for(parent.widget)
             self.file_chooser.show()
             return
 
-        self.select_method(parent=self.parent.widget, callback=self.on_finish)
+        self.select_method(parent=parent.widget, callback=self.on_finish)
 
     def destroy(self):
         self.__dict__.clear()
@@ -155,10 +163,10 @@ class FileChooser:
 
 class FolderChooser(FileChooser):
 
-    def __init__(self, parent, callback, callback_data=None, title=_("Select a Folder"),
+    def __init__(self, application, callback, callback_data=None, title=_("Select a Folder"),
                  initial_folder=None, select_multiple=False):
 
-        super().__init__(parent, callback, callback_data, title, initial_folder, select_multiple=select_multiple)
+        super().__init__(application, callback, callback_data, title, initial_folder, select_multiple=select_multiple)
 
         self.file_chooser.set_accept_label(_("_Select"))
 
@@ -177,10 +185,10 @@ class FolderChooser(FileChooser):
 
 class ImageChooser(FileChooser):
 
-    def __init__(self, parent, callback, callback_data=None, title=_("Select an Image"),
+    def __init__(self, application, callback, callback_data=None, title=_("Select an Image"),
                  initial_folder=None, select_multiple=False):
 
-        super().__init__(parent, callback, callback_data, title, initial_folder, select_multiple=select_multiple)
+        super().__init__(application, callback, callback_data, title, initial_folder, select_multiple=select_multiple)
 
         # Only show image files
         file_filter = Gtk.FileFilter()
@@ -224,10 +232,10 @@ class ImageChooser(FileChooser):
 
 class FileChooserSave(FileChooser):
 
-    def __init__(self, parent, callback, callback_data=None, title=_("Save as…"),
+    def __init__(self, application, callback, callback_data=None, title=_("Save as…"),
                  initial_folder=None, initial_file=""):
 
-        super().__init__(parent, callback, callback_data, title, initial_folder)
+        super().__init__(application, callback, callback_data, title, initial_folder)
 
         if GTK_API_VERSION == 3:
             # Display hidden files
@@ -247,18 +255,19 @@ class FileChooserSave(FileChooser):
 
 class FileChooserButton:
 
-    def __init__(self, container, window, label=None, end_button=None, chooser_type="file",
+    def __init__(self, container, application, label=None, end_button=None, chooser_type="file",
                  is_flat=False, show_open_external_button=True, selected_function=None):
 
-        self.window = window
+        self.application = application
         self.chooser_type = chooser_type
         self.selected_function = selected_function
         self.show_open_external_button = show_open_external_button
         self.path = ""
 
-        widget = Gtk.Box(visible=True)
+        widget = Gtk.Box(spacing=6, valign=Gtk.Align.CENTER, visible=True)
+        button_container = Gtk.Box(visible=True)
 
-        self.chooser_button = Gtk.Button(hexpand=True, valign=Gtk.Align.CENTER, visible=True)
+        self.chooser_button = Gtk.Button(hexpand=True, visible=True)
         self.chooser_button.connect("clicked", self.on_open_file_chooser)
 
         if label:
@@ -276,12 +285,13 @@ class FileChooserButton:
                                mnemonic_widget=self.chooser_button, xalign=0, visible=True)
 
         self.open_folder_button = Gtk.Button(
-            tooltip_text=_("Open in File Manager"), valign=Gtk.Align.CENTER, visible=False)
+            tooltip_text=_("Open in File Manager"), sensitive=False, visible=show_open_external_button)
 
         if GTK_API_VERSION >= 4:
             container.append(widget)                        # pylint: disable=no-member
-            widget.append(self.chooser_button)              # pylint: disable=no-member
+            widget.append(button_container)                 # pylint: disable=no-member
             widget.append(self.open_folder_button)          # pylint: disable=no-member
+            button_container.append(self.chooser_button)    # pylint: disable=no-member
             label_container.append(self.icon)               # pylint: disable=no-member
             label_container.append(self.label)              # pylint: disable=no-member
             self.chooser_button.set_child(label_container)  # pylint: disable=no-member
@@ -289,11 +299,12 @@ class FileChooserButton:
             self.open_folder_button.set_icon_name("external-link-symbolic")  # pylint: disable=no-member
 
             if end_button:
-                widget.append(end_button)                   # pylint: disable=no-member
+                button_container.append(end_button)         # pylint: disable=no-member
         else:
             container.add(widget)                           # pylint: disable=no-member
-            widget.add(self.chooser_button)                 # pylint: disable=no-member
+            widget.add(button_container)                    # pylint: disable=no-member
             widget.add(self.open_folder_button)             # pylint: disable=no-member
+            button_container.add(self.chooser_button)       # pylint: disable=no-member
             label_container.add(self.icon)                  # pylint: disable=no-member
             label_container.add(self.label)                 # pylint: disable=no-member
             self.chooser_button.add(label_container)        # pylint: disable=no-member
@@ -302,15 +313,13 @@ class FileChooserButton:
                 Gtk.Image(icon_name="external-link-symbolic"))
 
             if end_button:
-                widget.add(end_button)                      # pylint: disable=no-member
+                button_container.add(end_button)            # pylint: disable=no-member
 
         if is_flat:
-            widget.set_spacing(6)
-
             for button in (self.chooser_button, self.open_folder_button):
                 add_css_class(button, "flat")
         else:
-            add_css_class(widget, "linked")
+            add_css_class(button_container, "linked")
 
         self.open_folder_button.connect("clicked", self.on_open_folder)
 
@@ -337,7 +346,7 @@ class FileChooserButton:
 
         if self.chooser_type == "folder":
             FolderChooser(
-                parent=self.window,
+                application=self.application,
                 callback=self.on_open_file_chooser_response,
                 initial_folder=self.path
             ).present()
@@ -347,14 +356,14 @@ class FileChooserButton:
 
         if self.chooser_type == "image":
             ImageChooser(
-                parent=self.window,
+                application=self.application,
                 callback=self.on_open_file_chooser_response,
                 initial_folder=folder_path
             ).present()
             return
 
         FileChooser(
-            parent=self.window,
+            application=self.application,
             callback=self.on_open_file_chooser_response,
             initial_folder=folder_path
         ).present()
@@ -379,14 +388,14 @@ class FileChooserButton:
         if not path:
             return
 
-        self.path = path = os.path.normpath(path)
+        self.path = path = os.path.normpath(os.path.expandvars(path))
 
         # More lenient solution than os.path.basename() to avoid empty strings
         basename = path.rstrip(os.sep).rpartition(os.sep)[-1] or path
 
-        self.chooser_button.set_tooltip_text(os.path.expandvars(path))  # Show path without env variables
+        self.chooser_button.set_tooltip_text(path)
         self.label.set_label(basename)
-        self.open_folder_button.set_visible(self.show_open_external_button)
+        self.open_folder_button.set_sensitive(True)
 
     def clear(self):
 
@@ -394,4 +403,4 @@ class FileChooserButton:
 
         self.chooser_button.set_tooltip_text(None)
         self.label.set_label(_("(None)"))
-        self.open_folder_button.set_visible(False)
+        self.open_folder_button.set_sensitive(False)

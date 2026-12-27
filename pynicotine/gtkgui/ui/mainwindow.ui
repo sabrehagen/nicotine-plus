@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  SPDX-FileCopyrightText: 2004-2025 Nicotine+ Contributors
+  SPDX-FileCopyrightText: 2004-2026 Nicotine+ Contributors
   SPDX-FileCopyrightText: 2003-2004 Nicotine Contributors
   SPDX-License-Identifier: GPL-3.0-or-later
 -->
@@ -27,7 +27,22 @@
       </object>
     </child>
     <child>
-      <object class="GtkMenuButton" id="header_menu">
+      <object class="GtkMenuButton" id="plugin_menu_button">
+        <property name="tooltip-text" translatable="yes">Plugins</property>
+        <property name="visible">False</property>
+        <child>
+          <object class="GtkImage">
+            <property name="icon-name">application-x-addon-symbolic</property>
+            <property name="visible">True</property>
+          </object>
+        </child>
+        <style>
+          <class name="image-button"/>
+        </style>
+      </object>
+    </child>
+    <child>
+      <object class="GtkMenuButton" id="header_menu_button">
         <property name="tooltip-text" translatable="yes">Main Menu</property>
         <property name="visible">True</property>
         <child>
@@ -64,7 +79,7 @@
     <property name="max-width-chars">72</property>
     <property name="placeholder-text" translatable="yes">Search term…</property>
     <property name="primary-icon-name">system-search-symbolic</property>
-    <property name="secondary-icon-tooltip-text" translatable="yes">Clear</property>
+    <property name="secondary-icon-name"/>
     <property name="tooltip-text" translatable="yes">Search patterns: with a word = term, without a word = -term, partial word = *erm, exact phrase = "search term"</property>
     <property name="visible">True</property>
     <property name="width-chars">5</property>
@@ -156,28 +171,6 @@
                         </child>
                         <style>
                           <class name="image-text-button"/>
-                        </style>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkSeparator">
-                        <property name="orientation">vertical</property>
-                        <property name="visible">True</property>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkButton">
-                        <property name="action-name">app.configure-searches</property>
-                        <property name="tooltip-text" translatable="yes">Configure Searches</property>
-                        <property name="visible">True</property>
-                        <child>
-                          <object class="GtkImage">
-                            <property name="icon-name">emblem-system-symbolic</property>
-                            <property name="visible">True</property>
-                          </object>
-                        </child>
-                        <style>
-                          <class name="image-button"/>
                         </style>
                       </object>
                     </child>
@@ -406,22 +399,6 @@
                         </style>
                       </object>
                     </child>
-                    <child>
-                      <object class="GtkButton">
-                        <property name="action-name">app.configure-downloads</property>
-                        <property name="tooltip-text" translatable="yes">Configure Downloads</property>
-                        <property name="visible">True</property>
-                        <child>
-                          <object class="GtkImage">
-                            <property name="icon-name">emblem-system-symbolic</property>
-                            <property name="visible">True</property>
-                          </object>
-                        </child>
-                        <style>
-                          <class name="image-button"/>
-                        </style>
-                      </object>
-                    </child>
                   </object>
                 </child>
               </object>
@@ -647,22 +624,6 @@
                         </style>
                       </object>
                     </child>
-                    <child>
-                      <object class="GtkButton">
-                        <property name="action-name">app.configure-uploads</property>
-                        <property name="tooltip-text" translatable="yes">Configure Uploads</property>
-                        <property name="visible">True</property>
-                        <child>
-                          <object class="GtkImage">
-                            <property name="icon-name">emblem-system-symbolic</property>
-                            <property name="visible">True</property>
-                          </object>
-                        </child>
-                        <style>
-                          <class name="image-button"/>
-                        </style>
-                      </object>
-                    </child>
                   </object>
                 </child>
               </object>
@@ -810,28 +771,6 @@
                         </style>
                       </object>
                     </child>
-                    <child>
-                      <object class="GtkSeparator">
-                        <property name="orientation">vertical</property>
-                        <property name="visible">True</property>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkButton">
-                        <property name="action-name">app.configure-shares</property>
-                        <property name="tooltip-text" translatable="yes">Configure Shares</property>
-                        <property name="visible">True</property>
-                        <child>
-                          <object class="GtkImage">
-                            <property name="icon-name">emblem-system-symbolic</property>
-                            <property name="visible">True</property>
-                          </object>
-                        </child>
-                        <style>
-                          <class name="image-button"/>
-                        </style>
-                      </object>
-                    </child>
                   </object>
                 </child>
               </object>
@@ -975,28 +914,6 @@
                         </child>
                         <style>
                           <class name="image-text-button"/>
-                        </style>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkSeparator">
-                        <property name="orientation">vertical</property>
-                        <property name="visible">True</property>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkButton">
-                        <property name="action-name">app.configure-account</property>
-                        <property name="tooltip-text" translatable="yes">Configure Account</property>
-                        <property name="visible">True</property>
-                        <child>
-                          <object class="GtkImage">
-                            <property name="icon-name">emblem-system-symbolic</property>
-                            <property name="visible">True</property>
-                          </object>
-                        </child>
-                        <style>
-                          <class name="image-button"/>
                         </style>
                       </object>
                     </child>
@@ -1152,22 +1069,6 @@
                     <property name="spacing">6</property>
                     <property name="valign">center</property>
                     <property name="visible">True</property>
-                    <child>
-                      <object class="GtkButton">
-                        <property name="action-name">app.configure-chats</property>
-                        <property name="tooltip-text" translatable="yes">Configure Chats</property>
-                        <property name="visible">True</property>
-                        <child>
-                          <object class="GtkImage">
-                            <property name="icon-name">emblem-system-symbolic</property>
-                            <property name="visible">True</property>
-                          </object>
-                        </child>
-                        <style>
-                          <class name="image-button"/>
-                        </style>
-                      </object>
-                    </child>
                   </object>
                 </child>
               </object>
@@ -1313,28 +1214,6 @@
                         </child>
                         <style>
                           <class name="image-text-button"/>
-                        </style>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkSeparator">
-                        <property name="orientation">vertical</property>
-                        <property name="visible">True</property>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkButton">
-                        <property name="action-name">app.configure-ignored-users</property>
-                        <property name="tooltip-text" translatable="yes">Configure Ignored Users</property>
-                        <property name="visible">True</property>
-                        <child>
-                          <object class="GtkImage">
-                            <property name="icon-name">emblem-system-symbolic</property>
-                            <property name="visible">True</property>
-                          </object>
-                        </child>
-                        <style>
-                          <class name="image-button"/>
                         </style>
                       </object>
                     </child>
@@ -1493,22 +1372,6 @@
                         <property name="spacing">6</property>
                         <property name="valign">center</property>
                         <property name="visible">True</property>
-                        <child>
-                          <object class="GtkButton">
-                            <property name="action-name">app.configure-chats</property>
-                            <property name="tooltip-text" translatable="yes">Configure Chats</property>
-                            <property name="visible">True</property>
-                            <child>
-                              <object class="GtkImage">
-                                <property name="icon-name">emblem-system-symbolic</property>
-                                <property name="visible">True</property>
-                              </object>
-                            </child>
-                            <style>
-                              <class name="image-button"/>
-                            </style>
-                          </object>
-                        </child>
                       </object>
                     </child>
                   </object>
@@ -1621,22 +1484,6 @@
                   <object class="GtkBox" id="interests_end">
                     <property name="valign">center</property>
                     <property name="visible">True</property>
-                    <child>
-                      <object class="GtkButton">
-                        <property name="action-name">app.configure-user-profile</property>
-                        <property name="tooltip-text" translatable="yes">Configure User Profile</property>
-                        <property name="visible">True</property>
-                        <child>
-                          <object class="GtkImage">
-                            <property name="icon-name">emblem-system-symbolic</property>
-                            <property name="visible">True</property>
-                          </object>
-                        </child>
-                        <style>
-                          <class name="image-button"/>
-                        </style>
-                      </object>
-                    </child>
                   </object>
                 </child>
               </object>
@@ -1689,6 +1536,18 @@
                     </child>
                   </object>
                 </child>
+                <child>
+                  <object class="GtkBox" id="message_entry_container">
+                    <property name="margin-bottom">3</property>
+                    <property name="margin-end">5</property>
+                    <property name="margin-start">5</property>
+                    <property name="margin-top">2</property>
+                    <property name="visible">True</property>
+                  </object>
+                </child>
+                <style>
+                  <class name="view"/>
+                </style>
               </object>
             </child>
           </object>
@@ -1722,24 +1581,54 @@
         </child>
         <child>
           <object class="GtkBox" id="scan_progress_container">
-            <property name="spacing">8</property>
+            <property name="spacing">6</property>
             <property name="visible">False</property>
             <child>
+              <object class="GtkImage" id="scan_progress_error_icon">
+                <property name="icon-name">dialog-error-symbolic</property>
+                <property name="visible">False</property>
+              </object>
+            </child>
+            <child>
               <object class="GtkLabel" id="scan_progress_label">
-                <property name="ellipsize">end</property>
+                <property name="ellipsize">middle</property>
                 <property name="selectable">True</property>
                 <property name="visible">True</property>
                 <style>
                   <class name="caption"/>
-                  <class name="dim-label"/>
                   <class name="normal"/>
                   <class name="tabular"/>
                 </style>
               </object>
             </child>
             <child>
-              <object class="GtkSpinner" id="scan_progress_spinner">
+              <object class="GtkStack" id="scan_progress_stack">
+                <property name="transition-type">crossfade</property>
                 <property name="visible">True</property>
+                <child>
+                  <object class="GtkSpinner" id="scan_progress_spinner">
+                    <property name="valign">center</property>
+                    <property name="valign">center</property>
+                    <property name="visible">True</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkButton" id="scan_progress_button">
+                    <property name="halign">center</property>
+                    <property name="valign">center</property>
+                    <property name="visible">True</property>
+                    <child>
+                      <object class="GtkImage" id="scan_progress_button_icon">
+                        <property name="visible">True</property>
+                      </object>
+                    </child>
+                    <style>
+                      <class name="circular"/>
+                      <class name="flat"/>
+                      <class name="image-button"/>
+                    </style>
+                  </object>
+                </child>
               </object>
             </child>
           </object>

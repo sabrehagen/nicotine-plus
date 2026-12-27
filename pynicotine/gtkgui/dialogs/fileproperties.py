@@ -1,10 +1,11 @@
-# SPDX-FileCopyrightText: 2020-2025 Nicotine+ Contributors
+# SPDX-FileCopyrightText: 2020-2026 Nicotine+ Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
+
+from gi.repository import Pango
 
 from pynicotine.core import core
 from pynicotine.gtkgui.widgets import ui
 from pynicotine.gtkgui.widgets.dialogs import Dialog
-from pynicotine.slskmessages import FileListMessage
 from pynicotine.utils import human_length
 from pynicotine.utils import human_size
 from pynicotine.utils import human_speed
@@ -13,7 +14,7 @@ from pynicotine.utils import humanize
 
 class FileProperties(Dialog):
 
-    def __init__(self, application, parent=None):
+    def __init__(self, application):
 
         self.properties = {}
         self.total_size = 0
@@ -43,7 +44,7 @@ class FileProperties(Dialog):
         ) = ui.load(scope=self, path="dialogs/fileproperties.ui")
 
         super().__init__(
-            parent=parent or application.window,
+            application=application,
             content_box=self.container,
             buttons_start=(self.previous_button, self.next_button),
             default_button=self.next_button,
@@ -75,17 +76,28 @@ class FileProperties(Dialog):
         for button in (self.previous_button, self.next_button):
             button.set_visible(len(self.properties) > 1)
 
+        basename = properties["basename"]
+        folder_path = properties["virtual_folder_path"]
         size = properties["size"]
         h_size = human_size(size)
+        wrap_char_limit = 512
 
-        self.name_value_label.set_text(properties["basename"])
-        self.folder_value_label.set_text(properties["virtual_folder_path"])
+        self.name_value_label.set_ellipsize(
+            Pango.EllipsizeMode.MIDDLE if len(basename) > wrap_char_limit else Pango.EllipsizeMode.NONE
+        )
+        self.folder_value_label.set_ellipsize(
+            Pango.EllipsizeMode.MIDDLE if len(folder_path) > wrap_char_limit else Pango.EllipsizeMode.NONE
+        )
+
+        self.name_value_label.set_text(basename)
+        self.folder_value_label.set_text(folder_path)
         self.size_value_label.set_text(f"{h_size} ({size} B)")  # Don't humanize exact size for easier use in filter
         self.username_value_label.set_text(properties["user"])
 
         real_folder_path = properties.get("real_folder_path", "")
-        h_quality, _bitrate, h_length, _length = FileListMessage.parse_audio_quality_length(
-            size, properties.get("file_attributes"), always_show_bitrate=True)
+        h_quality, _bitrate, h_length, _length = properties["file_attributes"].parse_quality_length(
+            size, always_show_bitrate=True
+        )
         queue_position = properties.get("queue_position", 0)
         speed = properties.get("speed", 0)
         country_code = properties.get("country_code")

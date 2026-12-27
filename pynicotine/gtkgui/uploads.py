@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2020-2025 Nicotine+ Contributors
+# SPDX-FileCopyrightText: 2020-2026 Nicotine+ Contributors
 # SPDX-FileCopyrightText: 2016-2018 Mutnick <mutnick@techie.com>
 # SPDX-FileCopyrightText: 2016-2017 Michael Labouebe <gfarmerfr@free.fr>
 # SPDX-FileCopyrightText: 2009-2011 quinox <quinox@users.sf.net>
@@ -140,7 +140,7 @@ class Uploads(Transfers):
     def on_try_clear_queued(self, *_args):
 
         OptionDialog(
-            parent=self.window,
+            application=self.window.application,
             title=_("Clear Queued Uploads"),
             message=_("Do you really want to clear all queued uploads?"),
             buttons=[
@@ -157,7 +157,7 @@ class Uploads(Transfers):
     def on_try_clear_all(self, *_args):
 
         OptionDialog(
-            parent=self.window,
+            application=self.window.application,
             title=_("Clear All Uploads"),
             message=_("Do you really want to clear all uploads?"),
             buttons=[
@@ -173,8 +173,8 @@ class Uploads(Transfers):
         transfer = next(iter(self.selected_transfers), None)
 
         if transfer:
-            user = config.sections["server"]["login"]
-            url = core.userbrowse.get_soulseek_url(user, transfer.virtual_path)
+            username = config.sections["server"]["login"]
+            url = core.userbrowse.get_soulseek_url(username, transfer.virtual_path)
             clipboard.copy_text(url)
 
     def on_copy_folder_url(self, *_args):
@@ -182,9 +182,9 @@ class Uploads(Transfers):
         transfer = next(iter(self.selected_transfers), None)
 
         if transfer:
-            user = config.sections["server"]["login"]
+            username = config.sections["server"]["login"]
             folder_path, separator, _basename = transfer.virtual_path.rpartition("\\")
-            url = core.userbrowse.get_soulseek_url(user, folder_path + separator)
+            url = core.userbrowse.get_soulseek_url(username, folder_path + separator)
 
             clipboard.copy_text(url)
 
@@ -209,10 +209,10 @@ class Uploads(Transfers):
         if not transfer:
             return
 
-        user = config.sections["server"]["login"]
+        username = config.sections["server"]["login"]
         path = transfer.virtual_path
 
-        core.userbrowse.browse_user(user, path=path)
+        core.userbrowse.browse_user(username, path=path)
 
     def on_abort_users(self, *_args):
 

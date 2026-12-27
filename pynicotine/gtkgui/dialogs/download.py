@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2024-2025 Nicotine+ Contributors
+# SPDX-FileCopyrightText: 2024-2026 Nicotine+ Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import os
@@ -22,8 +22,10 @@ from pynicotine.gtkgui.widgets.filechooser import FileChooserButton
 from pynicotine.gtkgui.widgets.infobar import InfoBar
 from pynicotine.gtkgui.widgets.popupmenu import PopupMenu
 from pynicotine.gtkgui.widgets.treeview import TreeView
+from pynicotine.slskmessages import UserStatus
 from pynicotine.utils import human_size
 from pynicotine.utils import humanize
+from pynicotine.utils import safe_path_join
 
 
 class Download(Dialog):
@@ -49,7 +51,7 @@ class Download(Dialog):
         ) = ui.load(scope=self, path="dialogs/download.ui")
 
         super().__init__(
-            parent=application.window,
+            application=application,
             content_box=self.container,
             buttons_start=(self.cancel_button,),
             buttons_end=(self.download_paused_button, self.download_button),
@@ -60,9 +62,7 @@ class Download(Dialog):
             height=650,
             show_title_buttons=False
         )
-        application.add_window(self.widget)
 
-        self.application = application
         self.download_callback = None
         self.file_properties = None
         self.parent_iterators = {}
@@ -76,7 +76,7 @@ class Download(Dialog):
         self.total_selected_size = 0
 
         self.download_folder_button = FileChooserButton(
-            self.download_folder_label.get_parent(), window=self,
+            self.download_folder_label.get_parent(), application=self.application,
             label=self.download_folder_label, end_button=self.download_folder_default_button,
             chooser_type="folder"
         )
@@ -145,8 +145,7 @@ class Download(Dialog):
 
         for event_name, callback in (
             ("folder-contents-response", self.folder_contents_response),
-            ("folder-contents-timeout", self.folder_contents_timeout),
-            ("server-disconnect", self.server_disconnect),
+            ("folder-contents-failed", self.folder_contents_failed)
         ):
             events.connect(event_name, callback)
 
@@ -189,13 +188,19 @@ class Download(Dialog):
         )
         self.download_callback = download_callback
 
-        for username, file_path, size, file_attributes, selected, root_folder_path in reversed(sorted(
-            data, key=lambda x: len(x[0])
-        )):
+        if not partial_files:
+            self.reset_selection_button.set_visible(False)
+
+        elif core.users.login_status != UserStatus.OFFLINE:
+            self.set_in_progress()
+
+        for username, file_path, size, file_attributes, selected, root_folder_path in sorted(
+            data, key=lambda x: len(x[0]), reverse=True
+        ):
             if username + file_path in self.tree_view.iterators:
                 continue
 
-            folder_path, _separator, file_name = file_path.rpartition("\\")
+            folder_path, _separator, basename = file_path.rpartition("\\")
             folder_path_parent, _separator, folder_name = folder_path.rpartition("\\")
             parent_iterator_data = self.parent_iterators.get(username + folder_path)
 
@@ -215,14 +220,6 @@ class Download(Dialog):
             expand_parent = False
 
             if parent_iterator_data is None:
-                if partial_files:
-                    core.downloads.request_folder(username, folder_path)
-
-                    if username not in self.pending_folders:
-                        self.pending_folders[username] = set()
-
-                    self.pending_folders[username].add(folder_path)
-
                 if username not in self.num_files:
                     self.num_files[username] = {}
                     self.num_selected_files[username] = {}
@@ -249,10 +246,17 @@ class Download(Dialog):
 
                 self.parent_iterators[username + folder_path] = (parent_iterator, deque())
 
+                if partial_files:
+                    if username not in self.pending_folders:
+                        self.pending_folders[username] = set()
+
+                    self.pending_folders[username].add(folder_path)
+                    core.downloads.request_folder(username, folder_path)
+
             parent_iterator, child_iterators = self.parent_iterators[username + folder_path]
             iterator = self.tree_view.add_row(
                 [
-                    file_name,
+                    basename,
                     "",
                     human_size(size),
                     True,
@@ -282,12 +286,6 @@ class Download(Dialog):
                 self.tree_view.expand_row(parent_iterator)
 
         self.update_title()
-
-        if partial_files:
-            self.set_in_progress()
-        else:
-            self.reset_selection_button.set_visible(False)
-
         self.unselect_all_button.set_visible(True)
         self.tree_view.unfreeze()
 
@@ -327,8 +325,8 @@ class Download(Dialog):
 
             username = self.tree_view.get_row_value(iterator, "user_data")
             folder_path = self.tree_view.get_row_value(iterator, "folder_path_data")
-            file_name = self.tree_view.get_row_value(iterator, "name")
-            file_path = "\\".join([folder_path, file_name])
+            basename = self.tree_view.get_row_value(iterator, "name")
+            file_path = "\\".join([folder_path, basename])
             size = self.tree_view.get_row_value(iterator, "size_data")
             file_attributes = self.tree_view.get_row_value(iterator, "file_attributes_data")
 
@@ -338,7 +336,7 @@ class Download(Dialog):
                 download_folder_path = core.downloads.get_default_download_folder(username)
 
             destination_folder_name = self.folder_names[folder_path]
-            destination_folder_path = os.path.join(download_folder_path, destination_folder_name)
+            destination_folder_path = safe_path_join(download_folder_path, *destination_folder_name.split(os.sep))
 
             files.append((username, file_path, destination_folder_path, size, file_attributes))
 
@@ -387,25 +385,28 @@ class Download(Dialog):
 
         self.info_bar.set_visible(False)
 
-    def set_failed(self, username, folder_path):
+    def set_failed(self, username, folder_path, is_offline=False):
 
         self.failed_usernames.add(username)
-        num_users = len(self.failed_usernames)
+
+        num_failed_users = len(self.failed_usernames)
+        num_pending_users = len(self.pending_folders)
+        icon_name = "network-offline-symbolic" if is_offline else "dialog-warning-symbolic"
 
         parent_iterator, _child_iterators = self.parent_iterators[username + folder_path]
-        self.tree_view.set_row_value(parent_iterator, "incomplete", "dialog-warning-symbolic")
+        self.tree_view.set_row_value(parent_iterator, "incomplete", icon_name)
 
-        if len(self.pending_folders) == num_users:
+        if num_pending_users == num_failed_users:
             self.set_finished()
 
-        if num_users == 1:
+        if num_failed_users == 1:
             message = _("Unable to request folder contents from user %(user)s") % {"user": username}
         else:
             message = ngettext(
                 "Unable to request folder contents from %(num)s user",
                 "Unable to request folder contents from %(num)s users",
-                num_users
-            ) % {"num": num_users}
+                num_failed_users
+            ) % {"num": num_failed_users}
 
         self.info_bar.show_error_message(message)
         self.info_bar.set_visible(True)
@@ -420,38 +421,43 @@ class Download(Dialog):
 
     def folder_contents_response(self, msg):
 
+        username = msg.username
+
+        if username not in self.pending_folders:
+            return
+
+        if msg.folder_path not in self.pending_folders[username]:
+            return
+
         self.tree_view.freeze()
 
-        username = msg.username
         selected = True
-        has_added_file = False
 
-        for folder_path, files in msg.list.items():
-            if username not in self.pending_folders:
-                continue
-
-            if folder_path not in self.pending_folders[username]:
+        for folder_path, files in msg.folders:
+            if folder_path != msg.folder_path:
                 continue
 
             parent_iterator, child_iterators = self.parent_iterators[username + folder_path]
             unselected_parent = False
 
-            for _code, file_name, size, _ext, file_attributes, *_unused in reversed(files):
-                file_path = "\\".join([folder_path, file_name])
+            for file_data in reversed(files):
+                basename = file_data.path
+                file_path = "\\".join([folder_path, basename])
+                size = file_data.size
 
                 if username + file_path in self.tree_view.iterators:
                     continue
 
                 iterator = self.tree_view.add_row(
                     [
-                        file_name,
+                        basename,
                         "",
                         human_size(size),
                         selected,
                         username,
                         folder_path,
                         size,
-                        file_attributes,
+                        file_data.attributes,
                         False,
                         username + file_path
                     ],
@@ -459,16 +465,11 @@ class Download(Dialog):
                 )
                 child_iterators.appendleft(iterator)
                 self.num_files[username][folder_path] += 1
-                has_added_file = True
 
-                if selected:
-                    self.total_selected_size += size
-                    self.num_selected_files[username][folder_path] += 1
+                self.total_selected_size += size
+                self.num_selected_files[username][folder_path] += 1
 
                 if not unselected_parent:
-                    if not selected:
-                        self.tree_view.set_row_value(parent_iterator, "selected", False)
-
                     self.initial_selected_iterators.discard(parent_iterator)
                     unselected_parent = True
 
@@ -482,21 +483,17 @@ class Download(Dialog):
             if not self.pending_folders[username]:
                 del self.pending_folders[username]
 
-        if selected:
-            self.update_title()
-
-        elif has_added_file:
-            self.unselect_all_button.set_visible(False)
+        self.update_title()
 
         if not self.pending_folders:
             self.set_finished()
 
-        elif not msg.list:
-            self.set_failed(username, msg.dir)
+        elif not msg.folders:
+            self.set_failed(username, msg.folder_path)
 
         self.tree_view.unfreeze()
 
-    def folder_contents_timeout(self, username, folder_path):
+    def folder_contents_failed(self, username, folder_path, is_offline=False):
 
         if username not in self.pending_folders:
             return
@@ -504,20 +501,16 @@ class Download(Dialog):
         if folder_path not in self.pending_folders[username]:
             return
 
-        self.failed_usernames.add(username)
-        self.set_failed(username, folder_path)
-
-    def server_disconnect(self, *_args):
-
-        if not self.indeterminate_progress:
-            return
-
-        for username, folders in self.pending_folders.items():
-            for folder_path in folders:
-                self.set_failed(username, folder_path)
+        self.set_failed(username, folder_path, is_offline)
 
     def on_incomplete_tooltip(self, treeview, iterator):
+
         username = treeview.get_row_value(iterator, "user_data")
+        icon_name = treeview.get_row_value(iterator, "incomplete")
+
+        if icon_name == "network-offline-symbolic":
+            return _("User Offline (%(user)s)") % {"user": username}
+
         return _("Incomplete Folder Contents (%(user)s)") % {"user": username}
 
     def on_popup_menu(self, menu, _widget):
@@ -544,14 +537,15 @@ class Download(Dialog):
 
         self.set_in_progress()
 
+        failed_usernames = self.failed_usernames.copy()
+        self.failed_usernames.clear()
+
         for username, folders in self.pending_folders.items():
-            if username not in self.failed_usernames:
+            if username not in failed_usernames:
                 continue
 
             for folder_path in folders:
                 core.downloads.request_folder(username, folder_path)
-
-        self.failed_usernames.clear()
 
     def on_rename_response(self, dialog, _response_id, iterator):
 
@@ -574,7 +568,7 @@ class Download(Dialog):
             parent_iterator, _child_iterators = self.parent_iterators[username + folder_path]
 
             EntryDialog(
-                parent=self,
+                application=self.application,
                 title=_("Rename Folder"),
                 message=_("Enter new folder name for '%s':") % folder_name,
                 default=folder_name,
@@ -646,7 +640,7 @@ class Download(Dialog):
 
         if data:
             if self.file_properties is None:
-                self.file_properties = FileProperties(self.application, parent=self)
+                self.file_properties = FileProperties(self.application)
 
             self.file_properties.update_properties(data, selected_size)
             self.file_properties.present()
@@ -711,7 +705,7 @@ class Download(Dialog):
             )
             self.tree_view.set_row_value(parent_iterator, "selected", True)
 
-        self.unselect_all_button.set_visible(False)
+        self.unselect_all_button.set_visible(self.num_selected_files == self.num_files)
         self.update_title()
 
     def on_expand_tree(self, *_args):

@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2020-2025 Nicotine+ Contributors
+# SPDX-FileCopyrightText: 2020-2026 Nicotine+ Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import os
@@ -16,6 +16,7 @@ import pynicotine
 from pynicotine.config import config
 from pynicotine.gtkgui.application import GTK_API_VERSION
 from pynicotine.gtkgui.application import GTK_GUI_FOLDER_PATH
+from pynicotine.gtkgui.application import GTK_MINOR_VERSION
 from pynicotine.gtkgui.application import LIBADWAITA_API_VERSION
 from pynicotine.logfacility import log
 from pynicotine.shares import FileTypes
@@ -135,6 +136,13 @@ def set_dark_mode(enabled):
 
         if color_scheme is not None:
             enabled = (color_scheme == ColorScheme.PREFER_DARK)
+
+    if (GTK_API_VERSION, GTK_MINOR_VERSION) >= (4, 20):
+        if enabled:
+            GTK_SETTINGS.props.gtk_interface_color_scheme = Gtk.InterfaceColorScheme.DARK
+        else:
+            GTK_SETTINGS.reset_property("gtk_interface_color_scheme")
+        return
 
     GTK_SETTINGS.props.gtk_application_prefer_dark_theme = enabled
 
@@ -420,7 +428,7 @@ def load_icons():
 def get_flag_icon_name(country_code):
 
     if not country_code:
-        return ""
+        country_code = "xx"
 
     return f"nplus-flag-{country_code.lower()}"
 

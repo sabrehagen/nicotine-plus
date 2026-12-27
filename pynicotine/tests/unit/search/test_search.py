@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2021-2025 Nicotine+ Contributors
+# SPDX-FileCopyrightText: 2021-2026 Nicotine+ Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import os
@@ -9,12 +9,17 @@ from unittest import TestCase
 
 from pynicotine.config import config
 from pynicotine.core import core
+from pynicotine.search import ResultFilterMode, ResultFilters, SearchMode
 from pynicotine.shares import PermissionLevel
 from pynicotine.slskmessages import increment_token
 
-DATA_FOLDER_PATH = os.path.join(os.path.dirname(os.path.realpath(__file__)), "temp_data")
+CURRENT_FOLDER_PATH = os.path.dirname(os.path.realpath(__file__))
+DATA_FOLDER_PATH = os.path.join(CURRENT_FOLDER_PATH, "temp_data")
+WISHLIST_BASENAME = "wishlist.json"
+WISHLIST_FILE_PATH = os.path.join(CURRENT_FOLDER_PATH, WISHLIST_BASENAME)
+SAVED_WISHLIST_FILE_PATH = os.path.join(DATA_FOLDER_PATH, WISHLIST_BASENAME)
 SEARCH_TEXT = '70 - * Gwen "test" "" -mp3 "what\'s up" don\'t -nothanks a:::b;c+d +++---}[ *ello [[ @@ auto -No yes'
-SEARCH_MODE = "global"
+SEARCH_MODE = SearchMode.GLOBAL
 
 
 class SearchTest(TestCase):
@@ -26,7 +31,13 @@ class SearchTest(TestCase):
         config.set_data_folder(DATA_FOLDER_PATH)
         config.set_config_file(os.path.join(DATA_FOLDER_PATH, "temp_config"))
 
-        core.init_components(enabled_components={"pluginhandler", "search", "shares"})
+        if not os.path.exists(DATA_FOLDER_PATH):
+            os.makedirs(DATA_FOLDER_PATH)
+
+        shutil.copy(WISHLIST_FILE_PATH, os.path.join(DATA_FOLDER_PATH, WISHLIST_BASENAME))
+
+        core.init_components(enabled_components={"pluginhandler", "search", "shares", "users"})
+        core.start()
 
     def tearDown(self):
         core.quit()
@@ -39,11 +50,11 @@ class SearchTest(TestCase):
         """Test the do_search function, including the outgoing search term and
         search history."""
 
-        old_token = core.search.token
+        old_token = core.search._token
         core.search.do_search(SEARCH_TEXT, SEARCH_MODE)
-        search = core.search.searches[core.search.token]
+        search = core.search.searches[core.search._token]
 
-        self.assertEqual(core.search.token, old_token + 1)
+        self.assertEqual(core.search._token, old_token + 1)
         self.assertEqual(search.term, SEARCH_TEXT)
         self.assertEqual(
             search.term_sanitized, '70 Gwen "test" -mp3 "what\'s up" don t -nothanks a b c d *ello auto -No yes'
@@ -63,39 +74,131 @@ class SearchTest(TestCase):
     def test_search_token_increment(self):
         """Test that search token increments work properly."""
 
-        old_token = core.search.token
+        old_token = core.search._token
 
-        core.search.token = increment_token(core.search.token)
-        self.assertEqual(old_token, core.search.token - 1)
+        core.search._token = increment_token(core.search._token)
+        self.assertEqual(old_token, core.search._token - 1)
+
+    def test_load_wishlist(self):
+        """Test loading a wishlist.json file."""
+
+        wishlist = list(core.search.wishlist.values())
+        self.assertEqual(len(wishlist), 2)
+
+        wish = wishlist[1]
+
+        self.assertEqual(wish.term, f"{SEARCH_TEXT}1")
+        self.assertTrue(wish.auto_search)
+        self.assertEqual(wish.filter_mode, ResultFilterMode.CUSTOM)
+        self.assertEqual(wish.time_added, 1768072220)
+        self.assertEqual(
+            wish.custom_filters,
+            ResultFilters(
+                filter_in="song title",
+                filter_out="remix",
+                size="4MB",
+                bitrate="320",
+                slot_available=True,
+                country="US",
+                file_type="mp3",
+                length="4:00",
+                is_public=False
+            )
+        )
+        self.assertEqual(wish.ignored_users, set())
+
+        wish = wishlist[0]
+
+        self.assertEqual(wish.term, SEARCH_TEXT)
+        self.assertTrue(wish.auto_search)
+        self.assertEqual(wish.filter_mode, ResultFilterMode.NONE)
+        self.assertEqual(wish.time_added, 1768072220)
+        self.assertEqual(wish.custom_filters, None)
+        self.assertEqual(wish.ignored_users, {"user1", "user2", "user3"})
+
+    def test_save_wishlist(self):
+        """Verify that wishlist terms are written back to the wishlist.json file and config."""
+
+        old_wishlist = core.search._load_wishlist_file(WISHLIST_FILE_PATH)
+        core.search._save_wishlist()
+        saved_wishlist = core.search._load_wishlist_file(SAVED_WISHLIST_FILE_PATH)
+
+        self.assertEqual(old_wishlist, saved_wishlist)
+        self.assertEqual(config.sections["server"]["autosearch"][1], SEARCH_TEXT)
+        self.assertEqual(config.sections["server"]["autosearch"][0], f"{SEARCH_TEXT}1")
 
     def test_wishlist_add(self):
         """Test that items are added to the wishlist properly."""
 
-        old_token = core.search.token
+        core.search.wishlist.clear()
+        old_token = core.search._token
 
         # First item
 
         core.search.add_wish(SEARCH_TEXT)
-        search = core.search.searches[core.search.token]
+        core.search._save_wishlist()
+        search = core.search.searches[core.search._token]
+        wish = core.search.wishlist[SEARCH_TEXT]
 
+        self.assertEqual(search, wish)
         self.assertEqual(config.sections["server"]["autosearch"][0], SEARCH_TEXT)
-        self.assertEqual(core.search.token, old_token + 1)
-        self.assertEqual(core.search.token, core.search.token)
+        self.assertEqual(core.search._token, old_token + 1)
+        self.assertEqual(search.token, core.search._token)
         self.assertEqual(search.term, SEARCH_TEXT)
         self.assertEqual(search.mode, "wishlist")
         self.assertTrue(search.is_ignored)
+        self.assertTrue(search.auto_search)
+        self.assertEqual(search.filter_mode, ResultFilterMode.NONE)
+        self.assertIsInstance(search.time_added, int)
+        self.assertEqual(search.custom_filters, None)
+        self.assertEqual(search.ignored_users, set())
 
         # Second item
 
         new_item = f"{SEARCH_TEXT}1"
         core.search.add_wish(new_item)
-        search = core.search.searches[core.search.token]
+        core.search.set_custom_filters(
+            new_item,
+            filter_in="song title",
+            filter_out="remix",
+            size="4MB",
+            bitrate="320",
+            slot_available=True,
+            country="US",
+            file_type="mp3",
+            length="4:00",
+            is_public=False
+        )
+        core.search._save_wishlist()
 
-        self.assertEqual(config.sections["server"]["autosearch"][0], SEARCH_TEXT)
-        self.assertEqual(config.sections["server"]["autosearch"][1], new_item)
+        search = core.search.searches[core.search._token]
+        wish = core.search.wishlist[new_item]
+
+        self.assertEqual(search, wish)
+        self.assertEqual(config.sections["server"]["autosearch"][1], SEARCH_TEXT)
+        self.assertEqual(config.sections["server"]["autosearch"][0], new_item)
         self.assertEqual(search.term, new_item)
         self.assertEqual(search.mode, "wishlist")
         self.assertTrue(search.is_ignored)
+        self.assertEqual(search.term, new_item)
+        self.assertTrue(search.auto_search)
+        self.assertEqual(search.filter_mode, ResultFilterMode.CUSTOM)
+        self.assertIsInstance(search.time_added, int)
+        self.assertEqual(
+            search.custom_filters,
+            ResultFilters(
+                filter_in="song title",
+                filter_out="remix",
+                size="4MB",
+                bitrate="320",
+                slot_available=True,
+                country="US",
+                file_type="mp3",
+                length="4:00",
+                is_public=False
+            )
+        )
+        self.assertEqual(search.ignored_users, set())
 
     def test_create_search_result_list(self):
         """Test creating search result lists from the word index."""

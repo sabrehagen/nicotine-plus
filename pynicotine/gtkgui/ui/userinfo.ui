@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  SPDX-FileCopyrightText: 2004-2025 Nicotine+ Contributors
+  SPDX-FileCopyrightText: 2004-2026 Nicotine+ Contributors
   SPDX-FileCopyrightText: 2003-2004 Nicotine Contributors
   SPDX-License-Identifier: GPL-3.0-or-later
 -->
@@ -123,10 +123,10 @@
                             </child>
                             <child>
                               <object class="GtkButton" id="edit_profile_button">
+                                <property name="action-name">app.preferences</property>
                                 <property name="tooltip-text" translatable="yes">Edit Profile</property>
                                 <property name="valign">center</property>
                                 <property name="visible">True</property>
-                                <signal name="clicked" handler="on_edit_profile"/>
                                 <child>
                                   <object class="GtkImage">
                                     <property name="icon-name">document-edit-symbolic</property>

@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2020-2025 Nicotine+ Contributors
+# SPDX-FileCopyrightText: 2020-2026 Nicotine+ Contributors
 # SPDX-FileCopyrightText: 2016-2017 Michael Labouebe <gfarmerfr@free.fr>
 # SPDX-FileCopyrightText: 2008-2009 quinox <quinox@users.sf.net>
 # SPDX-FileCopyrightText: 2006-2009 daelstorm <daelstorm@gmail.com>
@@ -37,6 +37,7 @@ class TreeView:
 
         self.window = window
         self.widget = Gtk.TreeView(fixed_height_mode=True, has_tooltip=True, visible=True)
+        self.widget.x_pos = None
         self.model = None
         self.multi_select = multi_select
         self.iterators = {}
@@ -66,7 +67,8 @@ class TreeView:
         self._v_adjustment_upper = 0
         self._v_adjustment_value = 0
         self._is_scrolling_to_row = False
-        self.notify_value_handler = self._v_adjustment.connect("notify::value", self.on_v_adjustment_value)
+        self._h_notify_upper_handler = self._h_adjustment.connect("notify::upper", self.on_h_adjustment_upper)
+        self._v_notify_value_handler = self._v_adjustment.connect("notify::value", self.on_v_adjustment_value)
 
         if GTK_API_VERSION >= 4:
             parent.set_child(self.widget)  # pylint: disable=no-member
@@ -123,7 +125,8 @@ class TreeView:
         # Prevent updates while destroying widget
         self.widget.disconnect(self._columns_changed_handler)
         self.widget.disconnect(self._query_tooltip_handler)
-        self._v_adjustment.disconnect(self.notify_value_handler)
+        self._h_adjustment.disconnect(self._h_notify_upper_handler)
+        self._v_adjustment.disconnect(self._v_notify_value_handler)
 
         self._column_menu.destroy()
         self.__dict__.clear()
@@ -296,8 +299,9 @@ class TreeView:
                 column_properties = column_config.get(column_id, {})
                 column_sort_type = column_properties.get("sort")
 
-                # Restore saved column width
-                if self._persistent_widths and column_type != "icon":
+                # Restore saved column width if the column size is fixed. For expandable
+                # columns, the width becomes the minimum width, so use the default value in those cases.
+                if self._persistent_widths and not should_expand_column and column_type != "icon":
                     width = column_properties.get("width", width)
 
                 if column_sort_type and self._persistent_sort:
@@ -430,6 +434,23 @@ class TreeView:
         self._columns_changed_handler = self.widget.connect("columns-changed", self._update_column_properties)
         self.widget.emit("columns-changed")
 
+    def _get_selected_column_id(self):
+
+        if self.widget.x_pos is None:
+            return None
+
+        for column in self.widget.get_columns():
+            if not column.get_visible():
+                continue
+
+            offset = column.get_x_offset()
+            width = column.get_width()
+
+            if offset <= self.widget.x_pos < offset + width:
+                return column.id
+
+        return None
+
     def _get_sorted_visible_columns(self):
 
         sorted_columns = sorted(
@@ -516,8 +537,7 @@ class TreeView:
         included_values = []
 
         for index, value in enumerate(values):
-            if not value and index is not self._sort_column:
-                # Skip empty values if not active sort column to avoid unnecessary work
+            if value is None:
                 continue
 
             if index in self._column_gvalues:
@@ -675,6 +695,9 @@ class TreeView:
     def is_row_selected(self, iterator):
         return self._selection.iter_is_selected(iterator)
 
+    def has_focus(self):
+        return self.widget.has_focus()
+
     def grab_focus(self):
         self.widget.grab_focus()
 
@@ -700,6 +723,10 @@ class TreeView:
                 return country_code
 
             country_name = core.network_filter.COUNTRIES.get(country_code, _("Unknown"))
+
+            if country_code == "XX":
+                return country_name
+
             return f"{country_name} ({country_code})"
 
         if column.id == "status":
@@ -794,6 +821,36 @@ class TreeView:
         self.model.set_sort_column_id(self._sort_column, self._sort_type)
         self.save_columns()
 
+    def on_move_column_left(self, _action, _state, column_id):
+
+        previous_column = None
+
+        for column in self.widget.get_columns():
+            if not column.get_visible():
+                continue
+
+            if column.id == column_id:
+                if previous_column:
+                    self.widget.move_column_after(previous_column, column)
+                break
+
+            previous_column = column
+
+    def on_move_column_right(self, _action, _state, column_id):
+
+        previous_column = None
+
+        for column in self.widget.get_columns():
+            if not column.get_visible():
+                continue
+
+            if previous_column:
+                self.widget.move_column_after(previous_column, column)
+                break
+
+            if column.id == column_id:
+                previous_column = column
+
     def on_reset_sort_column(self, *_args):
 
         self._sort_column = self._default_sort_column
@@ -802,7 +859,7 @@ class TreeView:
         self.model.set_sort_column_id(self._sort_column, self._sort_type)
         self.save_columns()
 
-    def on_reset_sizing(self, *_args):
+    def on_reset_column_widths(self, *_args):
 
         for column, column_data in self._get_sorted_visible_columns():
             if not column.get_visible():
@@ -845,15 +902,32 @@ class TreeView:
 
         columns = self.widget.get_columns()
         visible_columns = [column for column in columns if column.get_visible()]
+        selected_column_id = self._get_selected_column_id()
+        column_position_menu = None
         menu.clear()
 
-        sort_label = _("A_scending") if self._sort_type == Gtk.SortType.DESCENDING else _("De_scending")
-        sort_menu = PopupMenu(self.window.application)
-        sort_menu.add_items(
-            ("#" + sort_label, self.on_invert_sort_order),
-            ("", None),
-            ("#" + _("_Reset Sort Column"), self.on_reset_sort_column)
+        reset_menu = PopupMenu(self.window.application)
+        reset_menu.add_items(
+            ("#" + _("Sorted Column"), self.on_reset_sort_column),
+            ("#" + _("Column Widths"), self.on_reset_column_widths),
+            ("#" + _("Everything"), self.on_reset_columns)
         )
+
+        if selected_column_id is not None:
+            column_position_menu = PopupMenu(self.window.application)
+            column_position_menu.add_items(
+                ("#" + _("Move _Left"), self.on_move_column_left, selected_column_id),
+                ("#" + _("Move _Right"), self.on_move_column_right, selected_column_id)
+            )
+            column_position_menu.update_model()
+
+            for index, column in enumerate(visible_columns):
+                if column.id != selected_column_id:
+                    continue
+
+                column_position_menu.actions[_("Move _Left")].set_enabled(bool(index))
+                column_position_menu.actions[_("Move _Right")].set_enabled(index < len(visible_columns) - 1)
+                break
 
         for column_num, column in enumerate(columns, start=1):
             title = column.get_title()
@@ -872,12 +946,16 @@ class TreeView:
 
             menu.actions[title].connect("activate", self.on_column_header_toggled, column)
 
+        sort_label = _("_Sort Ascending") if self._sort_type == Gtk.SortType.DESCENDING else _("_Sort Descending")
         menu.add_items(
             ("", None),
-            (">" + _("_Sort Order"), sort_menu),
-            ("#" + _("Reset Sizing"), self.on_reset_sizing),
-            ("#" + _("Reset Columns"), self.on_reset_columns)
+            ("#" + sort_label, self.on_invert_sort_order)
         )
+
+        if column_position_menu is not None:
+            menu.add_items((">" + _("Column _Position"), column_position_menu))
+
+        menu.add_items((">" + _("Reset"), reset_menu))
         menu.update_model()
 
     def on_column_position_changed(self, column, _param):
@@ -900,6 +978,17 @@ class TreeView:
         # We are scrolling to the end using the End key. Disable the
         # auto-scroll workaround to actually change the scroll adjustment value.
         self._is_scrolling_to_row = True
+
+    def on_h_adjustment_upper(self, *_args):
+
+        scrolled_window = self.widget.get_parent()
+        width = scrolled_window.get_width() if GTK_API_VERSION >= 4 else scrolled_window.get_allocated_width()
+        overlay_scrolling = (self._h_adjustment.get_upper() <= width)
+
+        # Disable overlay scrolling when horizontal scrollbar is present to prevent
+        # it from covering the last item.
+        if scrolled_window.get_overlay_scrolling() != overlay_scrolling:
+            scrolled_window.set_overlay_scrolling(overlay_scrolling)
 
     def on_v_adjustment_value(self, *_args):
 

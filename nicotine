@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2021-2025 Nicotine+ Contributors
+# SPDX-FileCopyrightText: 2021-2026 Nicotine+ Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import sys
@@ -21,4 +21,17 @@ the application with.""")
 
 
 if __name__ == "__main__":
+    is_frozen = getattr(sys, "frozen", False)
+
+    if is_frozen:
+        if sys.platform == "win32":
+            # Prioritize dlls in the 'lib' subfolder over system dlls, to avoid issues with conflicting dlls
+            import ctypes
+            import os
+            executable_folder = os.path.dirname(sys.executable)
+            ctypes.windll.kernel32.SetDllDirectoryW(os.path.join(executable_folder, "lib"))
+
+        import multiprocessing
+        multiprocessing.freeze_support()
+
     sys.exit(load_module())

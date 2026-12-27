@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  SPDX-FileCopyrightText: 2004-2025 Nicotine+ Contributors
+  SPDX-FileCopyrightText: 2004-2026 Nicotine+ Contributors
   SPDX-FileCopyrightText: 2003-2004 Nicotine Contributors
   SPDX-License-Identifier: GPL-3.0-or-later
 -->
@@ -522,30 +522,6 @@
               <object class="GtkLabel">
                 <property name="height-request">24</property>
                 <property name="hexpand">True</property>
-                <property name="label" translatable="yes">Accept private room invitations</property>
-                <property name="mnemonic-widget">room_invitations_toggle</property>
-                <property name="visible">True</property>
-                <property name="wrap">True</property>
-                <property name="wrap-mode">word-char</property>
-                <property name="xalign">0</property>
-              </object>
-            </child>
-            <child>
-              <object class="GtkSwitch" id="room_invitations_toggle">
-                <property name="valign">center</property>
-                <property name="visible">True</property>
-              </object>
-            </child>
-          </object>
-        </child>
-        <child>
-          <object class="GtkBox">
-            <property name="spacing">12</property>
-            <property name="visible">True</property>
-            <child>
-              <object class="GtkLabel">
-                <property name="height-request">24</property>
-                <property name="hexpand">True</property>
                 <property name="label" translatable="yes">Restore previously open private chats on startup</property>
                 <property name="mnemonic-widget">reopen_private_chats_toggle</property>
                 <property name="visible">True</property>
@@ -594,7 +570,31 @@
               <object class="GtkLabel">
                 <property name="height-request">24</property>
                 <property name="hexpand">True</property>
-                <property name="label" translatable="yes">Enable CTCP-like private message responses (client version)</property>
+                <property name="label" translatable="yes">Accept private room invitations</property>
+                <property name="mnemonic-widget">room_invitations_toggle</property>
+                <property name="visible">True</property>
+                <property name="wrap">True</property>
+                <property name="wrap-mode">word-char</property>
+                <property name="xalign">0</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkSwitch" id="room_invitations_toggle">
+                <property name="valign">center</property>
+                <property name="visible">True</property>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="GtkBox">
+            <property name="spacing">12</property>
+            <property name="visible">True</property>
+            <child>
+              <object class="GtkLabel">
+                <property name="height-request">24</property>
+                <property name="hexpand">True</property>
+                <property name="label" translatable="yes">Respond to client information requests from other users (CTCP)</property>
                 <property name="mnemonic-widget">enable_ctcp_toggle</property>
                 <property name="visible">True</property>
                 <property name="wrap">True</property>
@@ -903,11 +903,11 @@
             <child>
               <object class="GtkEntry" id="timestamp_private_chat_entry">
                 <property name="secondary-icon-name">edit-undo-symbolic</property>
-                <property name="secondary-icon-tooltip-text" translatable="yes">Default</property>
+                <property name="secondary-icon-tooltip-text" translatable="yes">Reset</property>
                 <property name="valign">center</property>
                 <property name="visible">True</property>
                 <property name="width-chars">8</property>
-                <signal name="icon-press" handler="on_default_timestamp_private_chat"/>
+                <signal name="icon-press" handler="on_reset_timestamp_private_chat"/>
               </object>
             </child>
           </object>
@@ -930,11 +930,11 @@
             <child>
               <object class="GtkEntry" id="timestamp_room_entry">
                 <property name="secondary-icon-name">edit-undo-symbolic</property>
-                <property name="secondary-icon-tooltip-text" translatable="yes">Default</property>
+                <property name="secondary-icon-tooltip-text" translatable="yes">Reset</property>
                 <property name="valign">center</property>
                 <property name="visible">True</property>
                 <property name="width-chars">8</property>
-                <signal name="icon-press" handler="on_default_timestamp_room"/>
+                <signal name="icon-press" handler="on_reset_timestamp_room"/>
               </object>
             </child>
           </object>

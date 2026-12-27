@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2020-2025 Nicotine+ Contributors
+# SPDX-FileCopyrightText: 2020-2026 Nicotine+ Contributors
 # SPDX-FileCopyrightText: 2016-2017 Michael Labouebe <gfarmerfr@free.fr>
 # SPDX-FileCopyrightText: 2016 Mutnick <muhing@yahoo.com>
 # SPDX-FileCopyrightText: 2008-2011 quinox <quinox@users.sf.net>
@@ -15,6 +15,7 @@ import time
 from datetime import datetime
 
 from gi.repository import Gdk
+from gi.repository import GLib
 from gi.repository import GObject
 from gi.repository import Gtk
 from gi.repository import Pango
@@ -25,7 +26,6 @@ from pynicotine.core import core
 from pynicotine.events import events
 from pynicotine.gtkgui.application import GTK_API_VERSION
 from pynicotine.gtkgui.application import GTK_MINOR_VERSION
-from pynicotine.gtkgui.dialogs.pluginsettings import PluginSettings
 from pynicotine.gtkgui.popovers.portchecker import PortChecker
 from pynicotine.gtkgui.popovers.searchfilterhelp import SearchFilterHelp
 from pynicotine.gtkgui.widgets import ui
@@ -45,6 +45,7 @@ from pynicotine.gtkgui.widgets.textview import TextView
 from pynicotine.gtkgui.widgets.theme import USER_STATUS_ICON_NAMES
 from pynicotine.gtkgui.widgets.theme import add_css_class
 from pynicotine.gtkgui.widgets.theme import load_custom_icons
+from pynicotine.gtkgui.widgets.theme import remove_css_class
 from pynicotine.gtkgui.widgets.theme import set_dark_mode
 from pynicotine.gtkgui.widgets.theme import update_custom_css
 from pynicotine.gtkgui.widgets.treeview import TreeView
@@ -71,6 +72,8 @@ class NetworkPage:
             self.check_port_status_label,
             self.container,
             self.current_port_label,
+            self.listen_port_description_label,
+            self.listen_port_label,
             self.listen_port_spinner,
             self.network_interface_label,
             self.password_row_revealer,
@@ -80,6 +83,7 @@ class NetworkPage:
         ) = self.widgets = ui.load(scope=self, path="settings/network.ui")
 
         self.application = application
+        self.extra_menu = None
 
         for event_name, callback in (
             ("server-disconnect", self.server_disconnect),
@@ -93,6 +97,11 @@ class NetworkPage:
         if GTK_API_VERSION >= 4:
             inner_button = next(iter(self.check_port_status_button))
             self.check_port_status_label.set_mnemonic_widget(inner_button)
+
+            self.extra_menu = PopupMenu(application)
+            self.extra_menu.add_items(("#" + _("Reset"), self.on_reset_server))
+            self.extra_menu.update_model()
+            self.soulseek_server_entry.set_extra_menu(self.extra_menu.model)
 
         self.network_interface_combobox = ComboBox(
             container=self.network_interface_label.get_parent(), has_entry=True,
@@ -112,8 +121,23 @@ class NetworkPage:
         }
 
     def destroy(self):
+
         self.network_interface_combobox.destroy()
+
+        if self.extra_menu is not None:
+            self.extra_menu.destroy()
+
         self.__dict__.clear()
+
+    def set_username(self, username):
+
+        if username:
+            self.username_label.set_label(username)
+            add_css_class(self.username_label, "bold")
+            return
+
+        self.username_label.set_label(_("No account added"))
+        remove_css_class(self.username_label, "bold")
 
     def update_port(self, *_args):
 
@@ -129,7 +153,11 @@ class NetworkPage:
 
         self.port_checker.port = core.users.public_port
 
-    def server_login(self, *_args):
+    def server_login(self, msg):
+
+        if not msg.success:
+            return
+
         self.password_row_revealer.set_reveal_child(True)
         self.update_port()
 
@@ -161,12 +189,18 @@ class NetworkPage:
         self.update_port()
 
         # Special options
-        username = core.users.login_username or config.sections["server"]["login"]
-        self.username_label.set_markup(f"<b>{username}</b>" if username else _("No account added"))
+        self.set_username(core.users.login_username or config.sections["server"]["login"])
         self.password_row_revealer.set_reveal_child(core.users.login_status != UserStatus.OFFLINE)
 
         server_hostname, server_port = config.sections["server"]["server"]
         self.soulseek_server_entry.set_text(f"{server_hostname}:{server_port}")
+
+        if core.cli_listen_port is not None:
+            self.listen_port_label.set_label(str(core.cli_listen_port))
+            self.listen_port_label.set_visible(True)
+            self.listen_port_description_label.set_mnemonic_widget(self.listen_port_label)
+        else:
+            self.listen_port_description_label.set_mnemonic_widget(self.listen_port_spinner)
 
         listen_port, _unused_port = config.sections["server"]["portrange"]
         self.listen_port_spinner.set_value(listen_port)
@@ -210,7 +244,7 @@ class NetworkPage:
             )
             return
 
-        self.username_label.set_markup(f"<b>{username}</b>" if username else _("No account added"))
+        self.set_username(username)
         core.users.log_in_as(username, password)
 
     def on_log_in_as(self, *_args, username=None, error=None):
@@ -227,7 +261,7 @@ class NetworkPage:
             username = core.users.login_username or config.sections["server"]["login"]
 
         EntryDialog(
-            parent=self.application.preferences,
+            application=self.application,
             title=_("Log In As"),
             message=message,
             default=username,
@@ -261,15 +295,15 @@ class NetworkPage:
         message += _("Enter a new password for your account %s:") % core.users.login_username
 
         EntryDialog(
-            parent=self.application.preferences,
+            application=self.application,
             title=_("Change Password"),
             message=message,
             visibility=False,
-            action_button_label=_("_Change"),
+            action_button_label=_("Ch_ange"),
             callback=self.on_change_password_response
         ).present()
 
-    def on_default_server(self, *_args):
+    def on_reset_server(self, *_args):
         server_address, server_port = config.defaults["server"]["server"]
         self.soulseek_server_entry.set_text(f"{server_address}:{server_port}")
 
@@ -284,18 +318,17 @@ class DownloadsPage:
             self.autoclear_downloads_toggle,
             self.container,
             self.download_double_click_label,
-            self.download_folder_default_button,
             self.download_folder_label,
+            self.download_folder_reset_button,
             self.enable_filters_toggle,
             self.enable_username_subfolders_toggle,
             self.file_finished_command_entry,
             self.filter_list_container,
-            self.filter_status_label,
             self.folder_finished_command_entry,
-            self.incomplete_folder_default_button,
             self.incomplete_folder_label,
-            self.received_folder_default_button,
+            self.incomplete_folder_reset_button,
             self.received_folder_label,
+            self.received_folder_reset_button,
             self.sent_files_permission_container,
             self.speed_spinner,
             self.use_alt_speed_limit_radio,
@@ -335,18 +368,18 @@ class DownloadsPage:
         )
 
         self.download_folder_button = FileChooserButton(
-            self.download_folder_label.get_parent(), window=application.preferences,
-            label=self.download_folder_label, end_button=self.download_folder_default_button, chooser_type="folder",
+            self.download_folder_label.get_parent(), application=application,
+            label=self.download_folder_label, end_button=self.download_folder_reset_button, chooser_type="folder",
             show_open_external_button=not self.application.isolated_mode
         )
         self.incomplete_folder_button = FileChooserButton(
-            self.incomplete_folder_label.get_parent(), window=application.preferences,
-            label=self.incomplete_folder_label, end_button=self.incomplete_folder_default_button, chooser_type="folder",
+            self.incomplete_folder_label.get_parent(), application=application,
+            label=self.incomplete_folder_label, end_button=self.incomplete_folder_reset_button, chooser_type="folder",
             show_open_external_button=not self.application.isolated_mode
         )
         self.received_folder_button = FileChooserButton(
-            self.received_folder_label.get_parent(), window=application.preferences,
-            label=self.received_folder_label, end_button=self.received_folder_default_button, chooser_type="folder",
+            self.received_folder_label.get_parent(), application=application,
+            label=self.received_folder_label, end_button=self.received_folder_reset_button, chooser_type="folder",
             show_open_external_button=not self.application.isolated_mode
         )
 
@@ -364,11 +397,18 @@ class DownloadsPage:
                     "expand_column": True,
                     "default_sort_type": "ascending"
                 },
+                "validity": {
+                    "column_type": "icon",
+                    "title": _("Validity"),
+                    "width": 20,
+                    "hide_header": True,
+                    "tooltip_callback": self.on_filter_validity_tooltip
+                },
                 "regex": {
                     "column_type": "toggle",
                     "title": _("Regex"),
                     "width": 0,
-                    "toggle_callback": self.on_toggle_regex
+                    "toggle_callback": self.on_toggle_filter_regex
                 }
             }
         )
@@ -432,8 +472,10 @@ class DownloadsPage:
 
             dfilter, escaped = item
             enable_regex = not escaped
+            error = self.validate_filter(dfilter, enable_regex)
+            icon_name = "dialog-warning-symbolic" if error else ""
 
-            self.filter_list_view.add_row([dfilter, enable_regex], select_row=False)
+            self.filter_list_view.add_row([dfilter, icon_name, enable_regex], select_row=False)
 
         self.filter_list_view.unfreeze()
 
@@ -474,40 +516,70 @@ class DownloadsPage:
             }
         }
 
-    def on_default_download_folder(self, *_args):
+    def on_reset_download_folder(self, *_args):
         self.download_folder_button.set_path(config.defaults["transfers"]["downloaddir"])
 
-    def on_default_incomplete_folder(self, *_args):
+    def on_reset_incomplete_folder(self, *_args):
         self.incomplete_folder_button.set_path(config.defaults["transfers"]["incompletedir"])
 
-    def on_default_received_folder(self, *_args):
+    def on_reset_received_folder(self, *_args):
         self.received_folder_button.set_path(config.defaults["transfers"]["uploaddir"])
 
-    def on_toggle_regex(self, list_view, iterator):
+    def validate_filter(self, dfilter, enable_regex):
 
-        value = list_view.get_row_value(iterator, "regex")
-        list_view.set_row_value(iterator, "regex", not value)
+        if not enable_regex:
+            return None
 
-        self.on_verify_filter()
+        try:
+            re.compile("(" + dfilter + ")")
+
+        except re.error as error:
+            return error
+
+        return None
+
+    def on_filter_validity_tooltip(self, list_view, iterator):
+
+        dfilter = list_view.get_row_value(iterator, "filter")
+        enable_regex = list_view.get_row_value(iterator, "regex")
+        error = self.validate_filter(dfilter, enable_regex)
+        tooltip_text = _("Invalid Regular Expression: %s") % error
+
+        return tooltip_text
+
+    def on_toggle_filter_regex(self, list_view, iterator):
+
+        dfilter = list_view.get_row_value(iterator, "filter")
+        enable_regex = not list_view.get_row_value(iterator, "regex")
+        error = self.validate_filter(dfilter, enable_regex)
+        icon_name = "dialog-warning-symbolic" if error else ""
+
+        list_view.set_row_value(iterator, "validity", icon_name)
+        list_view.set_row_value(iterator, "regex", enable_regex)
 
     def on_add_filter_response(self, dialog, _response_id, _data):
 
         dfilter = dialog.get_entry_value().strip()
+
+        if not dfilter:
+            return
+
         enable_regex = dialog.get_option_value()
+        error = self.validate_filter(dfilter, enable_regex)
+        icon_name = "dialog-warning-symbolic" if error else ""
 
         iterator = self.filter_list_view.iterators.get(dfilter)
 
         if iterator is not None:
+            self.filter_list_view.set_row_value(iterator, "validity", icon_name)
             self.filter_list_view.set_row_value(iterator, "regex", enable_regex)
         else:
-            self.filter_list_view.add_row([dfilter, enable_regex])
-
-        self.on_verify_filter()
+            self.filter_list_view.add_row([dfilter, icon_name, enable_regex])
 
     def on_add_filter(self, *_args):
 
         EntryDialog(
-            parent=self.application.preferences,
+            application=self.application,
             title=_("Add Download Filter"),
             message=self.filter_syntax_description + "\n\n" + _("Enter a new download filter:"),
             action_button_label=_("_Add"),
@@ -520,15 +592,19 @@ class DownloadsPage:
     def on_edit_filter_response(self, dialog, _response_id, iterator):
 
         new_dfilter = dialog.get_entry_value().strip()
+
+        if not new_dfilter:
+            return
+
         enable_regex = dialog.get_option_value()
+        error = self.validate_filter(new_dfilter, enable_regex)
+        icon_name = "dialog-warning-symbolic" if error else ""
 
         dfilter = self.filter_list_view.get_row_value(iterator, "filter")
         orig_iterator = self.filter_list_view.iterators[dfilter]
 
         self.filter_list_view.remove_row(orig_iterator)
-        self.filter_list_view.add_row([new_dfilter, enable_regex])
-
-        self.on_verify_filter()
+        self.filter_list_view.add_row([new_dfilter, icon_name, enable_regex])
 
     def on_edit_filter(self, *_args):
 
@@ -537,7 +613,7 @@ class DownloadsPage:
             enable_regex = self.filter_list_view.get_row_value(iterator, "regex")
 
             EntryDialog(
-                parent=self.application.preferences,
+                application=self.application,
                 title=_("Edit Download Filter"),
                 message=self.filter_syntax_description + "\n\n" + _("Modify the following download filter:"),
                 action_button_label=_("_Edit"),
@@ -557,68 +633,19 @@ class DownloadsPage:
 
             self.filter_list_view.remove_row(orig_iterator)
 
-        self.on_verify_filter()
-
-    def on_default_filters(self, *_args):
+    def on_reset_filters(self, *_args):
 
         self.filter_list_view.clear()
         self.filter_list_view.freeze()
 
-        for download_filter, escaped in config.defaults["transfers"]["downloadfilters"]:
+        for dfilter, escaped in config.defaults["transfers"]["downloadfilters"]:
             enable_regex = not escaped
-            self.filter_list_view.add_row([download_filter, enable_regex], select_row=False)
+            error = self.validate_filter(dfilter, enable_regex)
+            icon_name = "dialog-warning-symbolic" if error else ""
+
+            self.filter_list_view.add_row([dfilter, icon_name, enable_regex], select_row=False)
 
         self.filter_list_view.unfreeze()
-        self.on_verify_filter()
-
-    def on_verify_filter(self, *_args):
-
-        failed = {}
-        outfilter = "(\\\\("
-
-        for dfilter, iterator in self.filter_list_view.iterators.items():
-            dfilter = self.filter_list_view.get_row_value(iterator, "filter")
-            enable_regex = self.filter_list_view.get_row_value(iterator, "regex")
-
-            if not enable_regex:
-                dfilter = re.escape(dfilter)
-                dfilter = dfilter.replace("\\*", ".*")
-
-            try:
-                re.compile("(" + dfilter + ")")
-                outfilter += dfilter
-
-                if dfilter != list(self.filter_list_view.iterators)[-1]:
-                    outfilter += "|"
-
-            except re.error as error:
-                failed[dfilter] = error
-
-        outfilter += ")$)"
-
-        try:
-            re.compile(outfilter)
-
-        except re.error as error:
-            failed[outfilter] = error
-
-        if failed:
-            errors = ""
-
-            for dfilter, error in failed.items():
-                errors += "Filter: %(filter)s Error: %(error)s " % {
-                    "filter": dfilter,
-                    "error": error
-                }
-
-            error = _("%(num)d Failed! %(error)s " % {
-                "num": len(failed),
-                "error": errors}
-            )
-
-            self.filter_status_label.set_text(error)
-        else:
-            self.filter_status_label.set_text(_("Filters Successful"))
 
 
 class SharesPage:
@@ -857,8 +884,6 @@ class SharesPage:
 
     def on_visibility_to(self, *_args):
 
-        default = ""
-
         if not self.reveal_buddy_shares and not self.reveal_trusted_shares:
             default = _("Only buddies can view shares")
 
@@ -868,11 +893,11 @@ class SharesPage:
         elif not self.reveal_buddy_shares and self.reveal_trusted_shares:
             default = _("Everyone can view trusted shares")
 
-        elif self.reveal_buddy_shares and self.reveal_trusted_shares:
+        else:
             default = _("Everyone can view buddy & trusted shares")
 
         EntryDialog(
-            parent=self.application.preferences,
+            application=self.application,
             title=_("Buddy Share Visibility"),
             message="\n\n".join((
                 _("Make buddy/trusted shares visible to everyone, but require users to "
@@ -926,7 +951,7 @@ class SharesPage:
             initial_folder = None
 
         FolderChooser(
-            parent=self.application.preferences,
+            application=self.application,
             callback=self.on_add_shared_folder_selected,
             title=_("Add a Shared Folder"),
             initial_folder=initial_folder,
@@ -970,7 +995,7 @@ class SharesPage:
             default_item = self.shares_list_view.get_row_value(iterator, "accessible_to")
 
             EntryDialog(
-                parent=self.application.preferences,
+                application=self.application,
                 title=_("Edit Shared Folder"),
                 message=_("Enter new virtual name for '%(dir)s':") % {"dir": folder_path},
                 default=virtual_name,
@@ -1033,7 +1058,7 @@ class SharesPage:
     def on_add_filter(self, *_args):
 
         EntryDialog(
-            parent=self.application.preferences,
+            application=self.application,
             title=_("Add Share Filter"),
             message=self.filter_syntax_description + "\n\n" + _("Enter a new share filter:"),
             second_droplist=self.FILTER_LEVELS,
@@ -1066,7 +1091,7 @@ class SharesPage:
             applies_to = self.filter_list_view.get_row_value(iterator, "applies_to")
 
             EntryDialog(
-                parent=self.application.preferences,
+                application=self.application,
                 title=_("Edit Share Filter"),
                 message=self.filter_syntax_description + "\n\n" + _("Modify the following share filter:"),
                 second_default={v: k for k, v in self.FILTER_LEVELS.items()}[applies_to],
@@ -1089,7 +1114,7 @@ class SharesPage:
             self.share_filters.remove(sfilter)
             self.filter_list_view.remove_row(orig_iterator)
 
-    def on_default_filters(self, *_args):
+    def on_reset_filters(self, *_args):
 
         self.share_filters.clear()
         self.filter_list_view.clear()
@@ -1237,7 +1262,7 @@ class UserProfilePage:
         (
             self.container,
             self.description_view_container,
-            self.reset_picture_button,
+            self.remove_picture_button,
             self.select_picture_label
         ) = self.widgets = ui.load(scope=self, path="settings/userinfo.ui")
 
@@ -1245,8 +1270,8 @@ class UserProfilePage:
 
         self.description_view = TextView(self.description_view_container, parse_urls=False)
         self.select_picture_button = FileChooserButton(
-            self.select_picture_label.get_parent(), window=application.preferences, label=self.select_picture_label,
-            end_button=self.reset_picture_button, chooser_type="image", is_flat=True,
+            self.select_picture_label.get_parent(), application=application, label=self.select_picture_label,
+            end_button=self.remove_picture_button, chooser_type="image", is_flat=True,
             show_open_external_button=not self.application.isolated_mode
         )
 
@@ -1277,7 +1302,7 @@ class UserProfilePage:
             }
         }
 
-    def on_reset_picture(self, *_args):
+    def on_remove_picture(self, *_args):
         self.select_picture_button.clear()
 
 
@@ -1391,24 +1416,24 @@ class IgnoredUsersPage:
         users = dialog.get_entry_value().split("\n")
         is_first_item = True
 
-        for user in users:
-            user = user.strip()
+        for username in users:
+            username = username.strip()
 
-            if not user or user in self.ignored_users:
+            if not username or username in self.ignored_users:
                 continue
 
-            self.ignored_users.append(user)
-            self.ignored_users_list_view.add_row([str(user)], select_row=is_first_item)
+            self.ignored_users.append(username)
+            self.ignored_users_list_view.add_row([username], select_row=is_first_item)
 
-            self.added_users.add(user)
-            self.removed_users.discard(user)
+            self.added_users.add(username)
+            self.removed_users.discard(username)
 
             is_first_item = False
 
     def on_add_ignored_user(self, *_args):
 
         EntryDialog(
-            parent=self.application.preferences,
+            application=self.application,
             title=_("Ignore Users"),
             message=_("Enter a list of usernames you want to ignore:"),
             action_button_label=_("_Add"),
@@ -1419,16 +1444,16 @@ class IgnoredUsersPage:
     def on_remove_ignored_user(self, *_args):
 
         for iterator in reversed(list(self.ignored_users_list_view.get_selected_rows())):
-            user = self.ignored_users_list_view.get_row_value(iterator, "username")
-            orig_iterator = self.ignored_users_list_view.iterators[user]
+            username = self.ignored_users_list_view.get_row_value(iterator, "username")
+            orig_iterator = self.ignored_users_list_view.iterators[username]
 
             self.ignored_users_list_view.remove_row(orig_iterator)
-            self.ignored_users.remove(user)
+            self.ignored_users.remove(username)
 
-            if user not in self.added_users:
-                self.removed_users.add(user)
+            if username not in self.added_users:
+                self.removed_users.add(username)
 
-            self.added_users.discard(user)
+            self.added_users.discard(username)
 
     def on_add_ignored_ip_response(self, dialog, _response_id, _data):
 
@@ -1444,11 +1469,11 @@ class IgnoredUsersPage:
             if ip_address in self.ignored_ips:
                 continue
 
-            user = core.network_filter.get_online_username(ip_address) or ""
-            user_ip_pair = (user, ip_address)
+            username = core.network_filter.get_online_username(ip_address) or ""
+            user_ip_pair = (username, ip_address)
 
-            self.ignored_ips[ip_address] = user
-            self.ignored_ips_list_view.add_row([ip_address, user], select_row=is_first_item)
+            self.ignored_ips[ip_address] = username
+            self.ignored_ips_list_view.add_row([ip_address, username], select_row=is_first_item)
 
             self.added_ips.add(user_ip_pair)
             self.removed_ips.discard(user_ip_pair)
@@ -1458,7 +1483,7 @@ class IgnoredUsersPage:
     def on_add_ignored_ip(self, *_args):
 
         EntryDialog(
-            parent=self.application.preferences,
+            application=self.application,
             title=_("Ignore IP Addresses"),
             message=_("Enter a list of IP addresses you want to ignore:") + " " + _("* is a wildcard"),
             action_button_label=_("_Add"),
@@ -1470,8 +1495,8 @@ class IgnoredUsersPage:
 
         for iterator in reversed(list(self.ignored_ips_list_view.get_selected_rows())):
             ip_address = self.ignored_ips_list_view.get_row_value(iterator, "ip_address")
-            user = self.ignored_ips_list_view.get_row_value(iterator, "user")
-            user_ip_pair = (user, ip_address)
+            username = self.ignored_ips_list_view.get_row_value(iterator, "user")
+            user_ip_pair = (username, ip_address)
             orig_iterator = self.ignored_ips_list_view.iterators[ip_address]
 
             self.ignored_ips_list_view.remove_row(orig_iterator)
@@ -1618,24 +1643,24 @@ class BannedUsersPage:
         users = dialog.get_entry_value().split("\n")
         is_first_item = True
 
-        for user in users:
-            user = user.strip()
+        for username in users:
+            username = username.strip()
 
-            if not user or user in self.banned_users:
+            if not username or username in self.banned_users:
                 continue
 
-            self.banned_users.append(user)
-            self.banned_users_list_view.add_row([user], select_row=is_first_item)
+            self.banned_users.append(username)
+            self.banned_users_list_view.add_row([username], select_row=is_first_item)
 
-            self.added_users.add(user)
-            self.removed_users.discard(user)
+            self.added_users.add(username)
+            self.removed_users.discard(username)
 
             is_first_item = False
 
     def on_add_banned_user(self, *_args):
 
         EntryDialog(
-            parent=self.application.preferences,
+            application=self.application,
             title=_("Ban Users"),
             message=_("Enter a list of usernames you want to ban:"),
             action_button_label=_("_Add"),
@@ -1646,16 +1671,16 @@ class BannedUsersPage:
     def on_remove_banned_user(self, *_args):
 
         for iterator in reversed(list(self.banned_users_list_view.get_selected_rows())):
-            user = self.banned_users_list_view.get_row_value(iterator, "username")
-            orig_iterator = self.banned_users_list_view.iterators[user]
+            username = self.banned_users_list_view.get_row_value(iterator, "username")
+            orig_iterator = self.banned_users_list_view.iterators[username]
 
             self.banned_users_list_view.remove_row(orig_iterator)
-            self.banned_users.remove(user)
+            self.banned_users.remove(username)
 
-            if user not in self.added_users:
-                self.removed_users.add(user)
+            if username not in self.added_users:
+                self.removed_users.add(username)
 
-            self.added_users.discard(user)
+            self.added_users.discard(username)
 
     def on_add_banned_ip_response(self, dialog, _response_id, _data):
 
@@ -1671,11 +1696,11 @@ class BannedUsersPage:
             if ip_address in self.banned_ips:
                 continue
 
-            user = core.network_filter.get_online_username(ip_address) or ""
-            user_ip_pair = (user, ip_address)
+            username = core.network_filter.get_online_username(ip_address) or ""
+            user_ip_pair = (username, ip_address)
 
-            self.banned_ips[ip_address] = user
-            self.banned_ips_list_view.add_row([ip_address, user], select_row=is_first_item)
+            self.banned_ips[ip_address] = username
+            self.banned_ips_list_view.add_row([ip_address, username], select_row=is_first_item)
 
             self.added_ips.add(user_ip_pair)
             self.removed_ips.discard(user_ip_pair)
@@ -1685,7 +1710,7 @@ class BannedUsersPage:
     def on_add_banned_ip(self, *_args):
 
         EntryDialog(
-            parent=self.application.preferences,
+            application=self.application,
             title=_("Ban IP Addresses"),
             message=_("Enter a list of IP addresses you want to ban:") + " " + _("* is a wildcard"),
             action_button_label=_("_Add"),
@@ -1697,8 +1722,8 @@ class BannedUsersPage:
 
         for iterator in reversed(list(self.banned_ips_list_view.get_selected_rows())):
             ip_address = self.banned_ips_list_view.get_row_value(iterator, "ip_address")
-            user = self.banned_ips_list_view.get_row_value(iterator, "user")
-            user_ip_pair = (user, ip_address)
+            username = self.banned_ips_list_view.get_row_value(iterator, "user")
+            user_ip_pair = (username, ip_address)
             orig_iterator = self.banned_ips_list_view.iterators[ip_address]
 
             self.banned_ips_list_view.remove_row(orig_iterator)
@@ -1823,9 +1848,21 @@ class ChatsPage:
             ("#" + _("Remove"), self.on_remove_replacement)
         )
 
-        self.popup_menus = (
+        self.popup_menus = [
             self.censor_popup_menu, self.replacement_popup_menu
-        )
+        ]
+
+        if GTK_API_VERSION >= 4:
+            for entry, callback in (
+                (self.timestamp_room_entry, self.on_reset_timestamp_room),
+                (self.timestamp_private_chat_entry, self.on_reset_timestamp_private_chat)
+            ):
+                menu = PopupMenu(application)
+                menu.add_items(("#" + _("Reset"), callback))
+                menu.update_model()
+
+                entry.set_extra_menu(menu.model)
+                self.popup_menus.append(menu)
 
         for widget, name, title in (
             (self.mentions_page, "mentions", _("Mentions")),
@@ -1836,7 +1873,6 @@ class ChatsPage:
 
         self.options = {
             "server": {
-                "ctcpmsgs": None,  # Special case in set_settings
                 "private_chatrooms": self.room_invitations_toggle
             },
             "logging": {
@@ -1865,6 +1901,9 @@ class ChatsPage:
             },
             "ui": {
                 "spellcheck": self.enable_spell_checker_toggle
+            },
+            "ctcp": {
+                "enable": self.enable_ctcp_toggle
             }
         }
 
@@ -1891,7 +1930,6 @@ class ChatsPage:
         self.application.preferences.set_widgets_data(self.options)
 
         self.enable_spell_checker_toggle.get_parent().set_visible(SpellChecker.is_available())
-        self.enable_ctcp_toggle.set_active(not config.sections["server"]["ctcpmsgs"])
         self.format_codes_label.set_visible(not self.application.isolated_mode)
 
         self.keywords = config.sections["words"]["keywords"][:]
@@ -1902,7 +1940,6 @@ class ChatsPage:
 
         return {
             "server": {
-                "ctcpmsgs": not self.enable_ctcp_toggle.get_active(),
                 "private_chatrooms": self.room_invitations_toggle.get_active()
             },
             "logging": {
@@ -1931,6 +1968,9 @@ class ChatsPage:
             },
             "ui": {
                 "spellcheck": self.enable_spell_checker_toggle.get_active()
+            },
+            "ctcp": {
+                "enable": self.enable_ctcp_toggle.get_active()
             }
         }
 
@@ -1938,10 +1978,10 @@ class ChatsPage:
         open_uri(url)
         return True
 
-    def on_default_timestamp_room(self, *_args):
+    def on_reset_timestamp_room(self, *_args):
         self.timestamp_room_entry.set_text(config.defaults["logging"]["rooms_timestamp"])
 
-    def on_default_timestamp_private_chat(self, *_args):
+    def on_reset_timestamp_private_chat(self, *_args):
         self.timestamp_private_chat_entry.set_text(config.defaults["logging"]["private_timestamp"])
 
     def on_add_keyword_response(self, dialog, _response_id, _data):
@@ -1961,7 +2001,7 @@ class ChatsPage:
     def on_add_keyword(self, *_args):
 
         EntryDialog(
-            parent=self.application.preferences,
+            application=self.application,
             title=_("Add Keyword"),
             message=_("Enter a list of keywords or usernames you want to watch for. Chat messages "
                       "containing the keywords will be highlighted."),
@@ -1992,7 +2032,7 @@ class ChatsPage:
             keyword = self.keyword_list_view.get_row_value(iterator, "keyword")
 
             EntryDialog(
-                parent=self.application.preferences,
+                application=self.application,
                 title=_("Edit Keyword"),
                 message=_("Enter a keyword or username you want to watch for. Chat messages "
                           "containing the keyword will be highlighted."),
@@ -2029,7 +2069,7 @@ class ChatsPage:
     def on_add_censored(self, *_args):
 
         EntryDialog(
-            parent=self.application.preferences,
+            application=self.application,
             title=_("Censor Patterns"),
             message=_("Enter a list of patterns you want to censor:"),
             action_button_label=_("_Add"),
@@ -2059,7 +2099,7 @@ class ChatsPage:
             pattern = self.censor_list_view.get_row_value(iterator, "pattern")
 
             EntryDialog(
-                parent=self.application.preferences,
+                application=self.application,
                 title=_("Edit Censored Pattern"),
                 message=_("Enter a pattern you want to censor:"),
                 action_button_label=_("_Edit"),
@@ -2092,7 +2132,7 @@ class ChatsPage:
     def on_add_replacement(self, *_args):
 
         EntryDialog(
-            parent=self.application.preferences,
+            application=self.application,
             title=_("Add Replacement"),
             message=_("Enter a text pattern and what to replace it with:"),
             action_button_label=_("_Add"),
@@ -2124,7 +2164,7 @@ class ChatsPage:
             replacement = self.replacement_list_view.get_row_value(iterator, "replacement")
 
             EntryDialog(
-                parent=self.application.preferences,
+                application=self.application,
                 title=_("Edit Replacement"),
                 message=_("Enter a text pattern and what to replace it with:"),
                 action_button_label=_("_Edit"),
@@ -2189,25 +2229,25 @@ class UserInterfacePage:
             self.dark_mode_toggle,
             self.exact_file_sizes_toggle,
             self.font_browse_button,
-            self.font_browse_clear_button,
+            self.font_browse_reset_button,
             self.font_chat_button,
-            self.font_chat_clear_button,
+            self.font_chat_reset_button,
             self.font_global_button,
-            self.font_global_clear_button,
+            self.font_global_reset_button,
             self.font_list_button,
-            self.font_list_clear_button,
+            self.font_list_reset_button,
             self.font_search_button,
-            self.font_search_clear_button,
+            self.font_search_reset_button,
             self.font_text_view_button,
-            self.font_text_view_clear_button,
+            self.font_text_view_reset_button,
             self.font_transfers_button,
-            self.font_transfers_clear_button,
+            self.font_transfers_reset_button,
             self.header_bar_toggle,
-            self.icon_theme_clear_button,
             self.icon_theme_label,
+            self.icon_theme_reset_button,
             self.icon_view,
             self.language_label,
-            self.minimize_tray_startup_toggle,
+            self.minimize_window_startup_toggle,
             self.notification_chatroom_mention_toggle,
             self.notification_chatroom_toggle,
             self.notification_download_file_toggle,
@@ -2236,11 +2276,11 @@ class UserInterfacePage:
             self.tab_visible_uploads_toggle,
             self.tab_visible_userinfo_toggle,
             self.tab_visible_userlist_toggle,
-            self.tray_icon_toggle,
-            self.tray_options_container
+            self.tray_icon_toggle
         ) = self.widgets = ui.load(scope=self, path="settings/userinterface.ui")
 
         self.application = application
+        self.popup_menus = []
         self.editing_color = False
 
         languages = [(_("System default"), "")]
@@ -2360,14 +2400,14 @@ class UserInterfacePage:
             "browserfont": self.font_browse_button
         }
 
-        self.font_clear_buttons = {
-            "globalfont": self.font_global_clear_button,
-            "listfont": self.font_list_clear_button,
-            "textviewfont": self.font_text_view_clear_button,
-            "chatfont": self.font_chat_clear_button,
-            "searchfont": self.font_search_clear_button,
-            "transfersfont": self.font_transfers_clear_button,
-            "browserfont": self.font_browse_clear_button
+        self.font_reset_buttons = {
+            "globalfont": self.font_global_reset_button,
+            "listfont": self.font_list_reset_button,
+            "textviewfont": self.font_text_view_reset_button,
+            "chatfont": self.font_chat_reset_button,
+            "searchfont": self.font_search_reset_button,
+            "transfersfont": self.font_transfers_reset_button,
+            "browserfont": self.font_browse_reset_button
         }
 
         self.tab_position_comboboxes = {
@@ -2399,11 +2439,19 @@ class UserInterfacePage:
             button.connect("notify::rgba", self.on_color_button_changed, color_id)
 
         for color_id, entry in self.color_entries.items():
-            entry.connect("icon-press", self.on_default_color, color_id)
+            entry.connect("icon-press", self.on_reset_color, color_id)
             entry.connect("changed", self.on_color_entry_changed, color_id)
 
-        for font_id, button in self.font_clear_buttons.items():
-            button.connect("clicked", self.on_clear_font, font_id)
+            if GTK_API_VERSION >= 4:
+                menu = PopupMenu(application)
+                menu.add_items(("#" + _("Reset"), self.on_reset_color_menu, entry, color_id))
+                menu.update_model()
+
+                entry.set_extra_menu(menu.model)
+                self.popup_menus.append(menu)
+
+        for font_id, button in self.font_reset_buttons.items():
+            button.connect("clicked", self.on_reset_font, font_id)
 
         if (GTK_API_VERSION, GTK_MINOR_VERSION) >= (4, 10):
             color_dialog = Gtk.ColorDialog()
@@ -2453,8 +2501,8 @@ class UserInterfacePage:
             self.icon_view.insert(box, -1)
 
         self.icon_theme_button = FileChooserButton(
-            self.icon_theme_label.get_parent(), window=application.preferences,
-            label=self.icon_theme_label, end_button=self.icon_theme_clear_button, chooser_type="folder",
+            self.icon_theme_label.get_parent(), application=application,
+            label=self.icon_theme_label, end_button=self.icon_theme_reset_button, chooser_type="folder",
             show_open_external_button=not self.application.isolated_mode
         )
 
@@ -2475,7 +2523,7 @@ class UserInterfacePage:
                 "dark_mode": self.dark_mode_toggle,
                 "exitdialog": self.close_action_combobox,
                 "trayicon": self.tray_icon_toggle,
-                "startup_hidden": self.minimize_tray_startup_toggle,
+                "startup_hidden": self.minimize_window_startup_toggle,
                 "language": self.language_combobox,
                 "reverse_file_paths": self.reverse_file_paths_toggle,
                 "file_size_unit": self.exact_file_sizes_toggle,
@@ -2512,6 +2560,9 @@ class UserInterfacePage:
 
     def destroy(self):
 
+        for menu in self.popup_menus:
+            menu.destroy()
+
         self.language_combobox.destroy()
         self.close_action_combobox.destroy()
         self.chat_username_appearance_combobox.destroy()
@@ -2528,7 +2579,7 @@ class UserInterfacePage:
         self.application.preferences.set_widgets_data(self.options)
 
         self.close_action_label.get_parent().set_visible(not self.application.isolated_mode)
-        self.tray_options_container.set_visible(self.application.tray_icon.available)
+        self.tray_icon_toggle.get_parent().set_visible(self.application.tray_icon.available)
 
         for page_id, enabled in config.sections["ui"]["modes_visible"].items():
             widget = self.tab_visible_toggles.get(page_id)
@@ -2560,7 +2611,7 @@ class UserInterfacePage:
                 "dark_mode": self.dark_mode_toggle.get_active(),
                 "exitdialog": self.close_action_combobox.get_selected_id(),
                 "trayicon": self.tray_icon_toggle.get_active(),
-                "startup_hidden": self.minimize_tray_startup_toggle.get_active(),
+                "startup_hidden": self.minimize_window_startup_toggle.get_active(),
                 "language": self.language_combobox.get_selected_id(),
                 "globalfont": self.get_font(self.font_global_button),
                 "listfont": self.get_font(self.font_list_button),
@@ -2605,7 +2656,7 @@ class UserInterfacePage:
 
     # Icons #
 
-    def on_clear_icon_theme(self, *_args):
+    def on_reset_icon_theme(self, *_args):
         self.icon_theme_button.clear()
 
     # Fonts #
@@ -2618,7 +2669,7 @@ class UserInterfacePage:
 
         return button.get_font()
 
-    def on_clear_font(self, _button, font_id):
+    def on_reset_font(self, _button, font_id):
 
         font_button = self.font_buttons[font_id]
 
@@ -2671,13 +2722,16 @@ class UserInterfacePage:
         if entry.get_text() != color_hex:
             entry.set_text(color_hex)
 
-    def on_default_color(self, entry, *args):
+    def on_reset_color(self, entry, *args):
 
         if GTK_API_VERSION >= 4:
             _icon_pos, color_id = args
         else:
             _icon_pos, _event, color_id = args
 
+        entry.set_text(config.defaults["ui"][color_id])
+
+    def on_reset_color_menu(self, _action, _state, entry, color_id):
         entry.set_text(config.defaults["ui"][color_id])
 
     # Tabs #
@@ -2695,11 +2749,11 @@ class LoggingPage:
     def __init__(self, application):
 
         (
-            self.chatroom_log_folder_default_button,
             self.chatroom_log_folder_label,
+            self.chatroom_log_folder_reset_button,
             self.container,
-            self.debug_log_folder_default_button,
             self.debug_log_folder_label,
+            self.debug_log_folder_reset_button,
             self.folder_locations_container,
             self.format_codes_label,
             self.log_chatroom_toggle,
@@ -2707,13 +2761,14 @@ class LoggingPage:
             self.log_private_chat_toggle,
             self.log_timestamp_format_entry,
             self.log_transfer_toggle,
-            self.private_chat_log_folder_default_button,
             self.private_chat_log_folder_label,
-            self.transfer_log_folder_default_button,
-            self.transfer_log_folder_label
+            self.private_chat_log_folder_reset_button,
+            self.transfer_log_folder_label,
+            self.transfer_log_folder_reset_button
         ) = self.widgets = ui.load(scope=self, path="settings/log.ui")
 
         self.application = application
+        self.extra_menu = None
 
         format_codes_url = "https://docs.python.org/3/library/datetime.html#format-codes"
         format_codes_label = _("Format codes")
@@ -2723,25 +2778,31 @@ class LoggingPage:
         self.format_codes_label.connect("activate-link", self.on_activate_link)
 
         self.private_chat_log_folder_button = FileChooserButton(
-            self.private_chat_log_folder_label.get_parent(), window=application.preferences,
-            label=self.private_chat_log_folder_label, end_button=self.private_chat_log_folder_default_button,
+            self.private_chat_log_folder_label.get_parent(), application=application,
+            label=self.private_chat_log_folder_label, end_button=self.private_chat_log_folder_reset_button,
             chooser_type="folder", show_open_external_button=not self.application.isolated_mode
         )
         self.chatroom_log_folder_button = FileChooserButton(
-            self.chatroom_log_folder_label.get_parent(), window=application.preferences,
-            label=self.chatroom_log_folder_label, end_button=self.chatroom_log_folder_default_button,
+            self.chatroom_log_folder_label.get_parent(), application=application,
+            label=self.chatroom_log_folder_label, end_button=self.chatroom_log_folder_reset_button,
             chooser_type="folder", show_open_external_button=not self.application.isolated_mode
         )
         self.transfer_log_folder_button = FileChooserButton(
-            self.transfer_log_folder_label.get_parent(), window=application.preferences,
-            label=self.transfer_log_folder_label, end_button=self.transfer_log_folder_default_button,
+            self.transfer_log_folder_label.get_parent(), application=application,
+            label=self.transfer_log_folder_label, end_button=self.transfer_log_folder_reset_button,
             chooser_type="folder", show_open_external_button=not self.application.isolated_mode
         )
         self.debug_log_folder_button = FileChooserButton(
-            self.debug_log_folder_label.get_parent(), window=application.preferences,
-            label=self.debug_log_folder_label, end_button=self.debug_log_folder_default_button,
+            self.debug_log_folder_label.get_parent(), application=application,
+            label=self.debug_log_folder_label, end_button=self.debug_log_folder_reset_button,
             chooser_type="folder", show_open_external_button=not self.application.isolated_mode
         )
+
+        if GTK_API_VERSION >= 4:
+            self.extra_menu = PopupMenu(application)
+            self.extra_menu.add_items(("#" + _("Reset"), self.on_reset_timestamp))
+            self.extra_menu.update_model()
+            self.log_timestamp_format_entry.set_extra_menu(self.extra_menu.model)
 
         self.options = {
             "logging": {
@@ -2763,6 +2824,9 @@ class LoggingPage:
         self.chatroom_log_folder_button.destroy()
         self.transfer_log_folder_button.destroy()
         self.debug_log_folder_button.destroy()
+
+        if self.extra_menu is not None:
+            self.extra_menu.destroy()
 
         self.__dict__.clear()
 
@@ -2793,19 +2857,19 @@ class LoggingPage:
         open_uri(url)
         return True
 
-    def on_default_timestamp(self, *_args):
+    def on_reset_timestamp(self, *_args):
         self.log_timestamp_format_entry.set_text(config.defaults["logging"]["log_timestamp"])
 
-    def on_default_private_chat_log_folder(self, *_args):
+    def on_reset_private_chat_log_folder(self, *_args):
         self.private_chat_log_folder_button.set_path(config.defaults["logging"]["privatelogsdir"])
 
-    def on_default_chatroom_log_folder(self, *_args):
+    def on_reset_chatroom_log_folder(self, *_args):
         self.chatroom_log_folder_button.set_path(config.defaults["logging"]["roomlogsdir"])
 
-    def on_default_transfer_log_folder(self, *_args):
+    def on_reset_transfer_log_folder(self, *_args):
         self.transfer_log_folder_button.set_path(config.defaults["logging"]["transferslogsdir"])
 
-    def on_default_debug_log_folder(self, *_args):
+    def on_reset_debug_log_folder(self, *_args):
         self.debug_log_folder_button.set_path(config.defaults["logging"]["debuglogsdir"])
 
 
@@ -2826,15 +2890,15 @@ class SearchesPage:
             self.filter_exclude_entry,
             self.filter_file_size_entry,
             self.filter_file_type_entry,
-            self.filter_free_slot_toggle,
             self.filter_help_button,
             self.filter_include_entry,
             self.filter_length_entry,
             self.filter_public_files_toggle,
+            self.filter_slot_available_toggle,
             self.max_displayed_results_spinner,
             self.max_sent_results_spinner,
             self.min_search_term_length_spinner,
-            self.repond_search_requests_toggle,
+            self.respond_search_requests_toggle,
             self.show_private_results_toggle
         ) = self.widgets = ui.load(scope=self, path="settings/search.ui")
 
@@ -2843,12 +2907,15 @@ class SearchesPage:
         self.filter_help = SearchFilterHelp(application.preferences)
         self.filter_help.set_menu_button(self.filter_help_button)
 
+        self.search_button_timer_id = None
+        self.filter_button_timer_id = None
+
         self.options = {
             "searches": {
                 "maxresults": self.max_sent_results_spinner,
                 "enablefilters": self.enable_default_filters_toggle,
                 "defilter": None,
-                "search_results": self.repond_search_requests_toggle,
+                "search_results": self.respond_search_requests_toggle,
                 "max_displayed_results": self.max_displayed_results_spinner,
                 "min_search_chars": self.min_search_term_length_spinner,
                 "enable_history": self.enable_search_history_toggle,
@@ -2856,7 +2923,23 @@ class SearchesPage:
             }
         }
 
+    def remove_search_history_timer(self):
+
+        if self.search_button_timer_id is not None:
+            GLib.Source.remove(self.search_button_timer_id)
+            self.search_button_timer_id = None
+
+    def remove_filter_history_timer(self):
+
+        if self.filter_button_timer_id is not None:
+            GLib.Source.remove(self.filter_button_timer_id)
+            self.filter_button_timer_id = None
+
     def destroy(self):
+
+        self.remove_search_history_timer()
+        self.remove_filter_history_timer()
+
         self.filter_help.destroy()
         self.__dict__.clear()
 
@@ -2881,7 +2964,7 @@ class SearchesPage:
                 self.filter_bitrate_entry.set_text(str(searches["defilter"][3]))
 
             if num_filters > 4:
-                self.filter_free_slot_toggle.set_active(searches["defilter"][4])
+                self.filter_slot_available_toggle.set_active(searches["defilter"][4])
 
             if num_filters > 5:
                 self.filter_country_entry.set_text(str(searches["defilter"][5]))
@@ -2909,13 +2992,13 @@ class SearchesPage:
                     self.filter_exclude_entry.get_text().strip(),
                     self.filter_file_size_entry.get_text().strip(),
                     self.filter_bitrate_entry.get_text().strip(),
-                    self.filter_free_slot_toggle.get_active(),
+                    self.filter_slot_available_toggle.get_active(),
                     self.filter_country_entry.get_text().strip(),
                     self.filter_file_type_entry.get_text().strip(),
                     self.filter_length_entry.get_text().strip(),
                     self.filter_public_files_toggle.get_active(),
                 ],
-                "search_results": self.repond_search_requests_toggle.get_active(),
+                "search_results": self.respond_search_requests_toggle.get_active(),
                 "max_displayed_results": self.max_displayed_results_spinner.get_value_as_int(),
                 "min_search_chars": self.min_search_term_length_spinner.get_value_as_int(),
                 "enable_history": self.enable_search_history_toggle.get_active(),
@@ -2925,17 +3008,31 @@ class SearchesPage:
 
     def on_clear_search_history(self, *_args):
 
+        self.remove_search_history_timer()
         self.application.window.search.clear_search_history()
 
         stack = self.clear_search_history_success_icon.get_parent()
         stack.set_visible_child(self.clear_search_history_success_icon)
 
+        def reset_button(stack):
+            self.search_button_timer_id = None
+            stack.set_visible_child(self.clear_search_history_icon)
+
+        self.search_button_timer_id = GLib.timeout_add(2000, reset_button, stack)
+
     def on_clear_filter_history(self, *_args):
 
+        self.remove_filter_history_timer()
         self.application.window.search.clear_filter_history()
 
         stack = self.clear_filter_history_success_icon.get_parent()
         stack.set_visible_child(self.clear_filter_history_success_icon)
+
+        def reset_button(stack):
+            self.filter_button_timer_id = None
+            stack.set_visible_child(self.clear_filter_history_icon)
+
+        self.filter_button_timer_id = GLib.timeout_add(2000, reset_button, stack)
 
 
 class UrlHandlersPage:
@@ -2966,15 +3063,6 @@ class UrlHandlersPage:
                 ("xterm -e mc $", None)
             )
         )
-
-        self.options = {
-            "urls": {
-                "protocols": None
-            },
-            "ui": {
-                "filemanager": self.file_manager_combobox
-            }
-        }
 
         self.default_protocols = [
             "http://",
@@ -3032,6 +3120,15 @@ class UrlHandlersPage:
             ("#" + _("Remove"), self.on_remove_handler)
         )
 
+        self.options = {
+            "urls": {
+                "protocols": self.protocol_list_view
+            },
+            "ui": {
+                "filemanager": self.file_manager_combobox
+            }
+        }
+
     def destroy(self):
 
         self.protocol_popup_menu.destroy()
@@ -3043,17 +3140,11 @@ class UrlHandlersPage:
     def set_settings(self):
 
         self.protocol_list_view.clear()
-        self.protocol_list_view.freeze()
         self.protocols.clear()
 
         self.application.preferences.set_widgets_data(self.options)
 
         self.protocols = config.sections["urls"]["protocols"].copy()
-
-        for protocol, command in self.protocols.items():
-            self.protocol_list_view.add_row([str(protocol), str(command)], select_row=False)
-
-        self.protocol_list_view.unfreeze()
 
     def get_settings(self):
 
@@ -3068,7 +3159,7 @@ class UrlHandlersPage:
 
     def on_add_handler_response(self, dialog, _response_id, _data):
 
-        protocol = dialog.get_entry_value().strip()
+        protocol = dialog.get_entry_value().strip().lower()
         command = dialog.get_second_entry_value().strip()
 
         if not protocol or not command:
@@ -3093,7 +3184,7 @@ class UrlHandlersPage:
     def on_add_handler(self, *_args):
 
         EntryDialog(
-            parent=self.application.preferences,
+            application=self.application,
             title=_("Add URL Handler"),
             message=_("Enter the protocol and the command for the URL handler:"),
             action_button_label=_("_Add"),
@@ -3122,7 +3213,7 @@ class UrlHandlersPage:
             command = self.protocol_list_view.get_row_value(iterator, "command")
 
             EntryDialog(
-                parent=self.application.preferences,
+                application=self.application,
                 title=_("Edit Command"),
                 message=_("Enter a new command for protocol %s:") % protocol,
                 action_button_label=_("_Edit"),
@@ -3141,10 +3232,6 @@ class UrlHandlersPage:
 
             self.protocol_list_view.remove_row(orig_iterator)
             del self.protocols[protocol]
-
-    def on_default_file_manager(self, *_args):
-        default_file_manager = config.defaults["ui"]["filemanager"]
-        self.file_manager_combobox.set_text(default_file_manager)
 
 
 class NowPlayingPage:
@@ -3288,17 +3375,13 @@ class NowPlayingPage:
             self.player_replacers = ["$n", "$t", "$a", "$b"]
             self.command_label.set_text(_("Username;APIKEY"))
 
-        if self.librefm_radio.get_active():
+        if self.librefm_radio.get_active() or self.listenbrainz_radio.get_active():
             self.player_replacers = ["$n", "$t", "$a", "$b"]
             self.command_label.set_text(_("Username: "))
 
         elif self.mpris_radio.get_active():
             self.player_replacers = ["$n", "$p", "$a", "$b", "$t", "$y", "$c", "$r", "$k", "$l", "$f"]
             self.command_label.set_text(_("Music player (e.g. amarok, audacious, exaile); leave empty to autodetect:"))
-
-        elif self.listenbrainz_radio.get_active():
-            self.player_replacers = ["$n", "$t", "$a", "$b"]
-            self.command_label.set_text(_("Username: "))
 
         elif self.other_radio.get_active():
             self.player_replacers = ["$n"]
@@ -3377,7 +3460,6 @@ class PluginsPage:
 
         self.application = application
         self.selected_plugin = None
-        self.plugin_settings_dialog = None
 
         self.options = {
             "plugins": {
@@ -3400,7 +3482,9 @@ class PluginsPage:
                     "title": _("Enabled"),
                     "width": 0,
                     "toggle_callback": self.on_toggle_plugin,
-                    "hide_header": True
+                    "inconsistent_column": "inconsistent_data",
+                    "hide_header": True,
+                    "tooltip_callback": self.on_failed_tooltip
                 },
                 "human_name": {
                     "column_type": "text",
@@ -3409,7 +3493,8 @@ class PluginsPage:
                 },
 
                 # Hidden data columns
-                "name_data": {"data_type": GObject.TYPE_STRING, "iterator_key": True}
+                "name_data": {"data_type": GObject.TYPE_STRING, "iterator_key": True},
+                "inconsistent_data": {"data_type": GObject.TYPE_BOOLEAN},
             }
         )
 
@@ -3417,10 +3502,12 @@ class PluginsPage:
         self.plugin_popup_menu.add_items(
             ("=" + _("_Enable"), self.on_toggle_selected_plugin),
             ("=" + _("_Disable"), self.on_toggle_selected_plugin),
-            ("#" + _("_Settings"), self.on_show_plugin_settings),
+            ("#" + _("_Settings"), self.on_plugin_settings),
             ("", None),
             ("=" + _("Open in File _Manager"), self.on_open_file_manager),
-            ("=" + _("_Uninstall…"), self.on_uninstall_plugin)
+            ("", None),
+            ("#" + _("Reset Settings…"), self.on_reset_plugin_settings),
+            ("=" + _("Uninstall…"), self.on_uninstall_plugin)
         )
 
     def destroy(self):
@@ -3429,9 +3516,6 @@ class PluginsPage:
         self.info_bar.destroy()
         self.plugin_description_view.destroy()
         self.plugin_list_view.destroy()
-
-        if self.plugin_settings_dialog is not None:
-            self.plugin_settings_dialog.destroy()
 
         self.__dict__.clear()
 
@@ -3449,21 +3533,31 @@ class PluginsPage:
                 continue
 
             plugin_human_name = info.get("Name", plugin_name)
-            enabled = (plugin_name in config.sections["plugins"]["enabled"])
-            self.plugin_list_view.add_row([enabled, plugin_human_name, plugin_name], select_row=False)
+            enabled = plugin_name in config.sections["plugins"]["enabled"]
+            failed = core.pluginhandler.is_plugin_failed(plugin_name)
+
+            self.plugin_list_view.add_row([enabled, plugin_human_name, plugin_name, failed], select_row=False)
 
         self.plugin_list_view.unfreeze()
 
     def get_settings(self):
-
-        return {
-            "plugins": {
-                "enable": self.enable_plugins_toggle.get_active()
-            }
-        }
+        return {}
 
     def check_plugin_settings_button(self, plugin_name):
         self.plugin_settings_button.set_sensitive(bool(core.pluginhandler.get_plugin_metasettings(plugin_name)))
+
+    def update_failed_plugin_states(self):
+
+        for plugin_name, iterator in self.plugin_list_view.iterators.items():
+            failed = core.pluginhandler.is_plugin_failed(plugin_name)
+            self.plugin_list_view.set_row_value(iterator, "inconsistent_data", failed)
+
+    def on_failed_tooltip(self, treeview, iterator):
+
+        plugin_name = treeview.get_row_value(iterator, "name_data")
+        failed = treeview.get_row_value(iterator, "inconsistent_data")
+
+        return _("Error Loading Plugin %(name)s") % {"name": plugin_name} if failed else ""
 
     def on_plugin_popup_menu(self, menu, _widget):
 
@@ -3480,7 +3574,7 @@ class PluginsPage:
         menu.actions[_("Open in File _Manager")].set_enabled(
             not self.application.isolated_mode and not is_internal_plugin
         )
-        menu.actions[_("_Uninstall…")].set_enabled(not is_internal_plugin)
+        menu.actions[_("Uninstall…")].set_enabled(not is_internal_plugin)
 
     def on_select_plugin(self, list_view, iterator):
 
@@ -3506,7 +3600,8 @@ class PluginsPage:
 
         if iterator is not None and not core.pluginhandler.is_internal_plugin(self.selected_plugin):
             self.info_bar.show_warning_message(
-                _("This is not a built-in plugin. Use at your own risk.")
+                _("Plugin is not provided by Nicotine+, and is not guaranteed to be safe. "
+                  "Only enable plugins you trust.")
             )
         else:
             self.info_bar.set_visible(False)
@@ -3516,9 +3611,18 @@ class PluginsPage:
     def on_toggle_plugin(self, list_view, iterator):
 
         plugin_name = list_view.get_row_value(iterator, "name_data")
-        enabled = core.pluginhandler.toggle_plugin(plugin_name)
+
+        if list_view.get_row_value(iterator, "enabled"):
+            core.pluginhandler.disable_plugin(plugin_name)
+        else:
+            core.pluginhandler.enable_plugin(plugin_name)
+
+        enabled = plugin_name in config.sections["plugins"]["enabled"]
+        failed = core.pluginhandler.is_plugin_failed(plugin_name)
 
         list_view.set_row_value(iterator, "enabled", enabled)
+        list_view.set_row_value(iterator, "inconsistent_data", failed)
+
         self.check_plugin_settings_button(plugin_name)
 
     def on_toggle_selected_plugin(self, *_args):
@@ -3529,22 +3633,27 @@ class PluginsPage:
 
     def on_toggle_enable_plugins(self, *_args):
 
+        enable = self.enable_plugins_toggle.get_active()
         plugins_enabled = config.sections["plugins"]["enabled"].copy()
 
-        if self.enable_plugins_toggle.get_active():
+        config.sections["plugins"]["enable"] = enable
+
+        if enable:
             # Enable all selected plugins
             for plugin_name in plugins_enabled:
                 core.pluginhandler.enable_plugin(plugin_name)
 
             self.check_plugin_settings_button(self.selected_plugin)
+            self.update_failed_plugin_states()
             return
 
         # Disable all plugins
-        for plugin_name in core.pluginhandler.enabled_plugins.copy():
+        for plugin_name in core.pluginhandler.loaded_plugins.copy():
             core.pluginhandler.disable_plugin(plugin_name)
 
         config.sections["plugins"]["enabled"] = plugins_enabled
         self.plugin_settings_button.set_sensitive(False)
+        self.update_failed_plugin_states()
 
     def on_install_plugin_selected(self, selected_file_paths, _data):
 
@@ -3561,14 +3670,49 @@ class PluginsPage:
         if iterator is not None:
             self.plugin_list_view.select_row(iterator)
 
-    def on_install_plugin(self, *_args):
+    def on_install_plugin_response(self, *_args):
 
         from pynicotine.gtkgui.widgets.filechooser import FileChooser
 
         FileChooser(
-            parent=self.application.preferences,
+            application=self.application,
             title=_("Select a Zip File"),
             callback=self.on_install_plugin_selected
+        ).present()
+
+    def on_install_plugin(self, *_args):
+
+        OptionDialog(
+            application=self.application,
+            title=_("Install External Plugins?"),
+            message=_("External plugins are not verified or sandboxed, and can be malicious. "
+                      "Only install plugins you trust."),
+            buttons=[
+                ("cancel", _("_Cancel")),
+                ("ok", _("_Proceed"))
+            ],
+            destructive_response_id="ok",
+            callback=self.on_install_plugin_response
+        ).present()
+
+    def on_reset_plugin_settings_response(self, _dialog, _response_id, selected_plugin):
+        core.pluginhandler.reset_plugin_settings(selected_plugin)
+
+    def on_reset_plugin_settings(self, *_args):
+
+        plugin_human_name = core.pluginhandler.get_plugin_human_name(self.selected_plugin)
+
+        OptionDialog(
+            application=self.application,
+            title=_("Reset Plugin Settings?"),
+            message=_("Do you really want to restore the default settings for plugin %s?") % plugin_human_name,
+            buttons=[
+                ("cancel", _("_Cancel")),
+                ("ok", _("Reset"))
+            ],
+            destructive_response_id="ok",
+            callback=self.on_reset_plugin_settings_response,
+            callback_data=self.selected_plugin
         ).present()
 
     def on_uninstall_plugin_response(self, _dialog, _response_id, selected_plugin):
@@ -3580,17 +3724,13 @@ class PluginsPage:
         if core.pluginhandler.is_internal_plugin(self.selected_plugin):
             return
 
-        try:
-            info = core.pluginhandler.get_plugin_info(self.selected_plugin)
-            human_plugin_name = info.get("Name", self.selected_plugin)
-        except OSError:
-            human_plugin_name = self.selected_plugin
+        plugin_human_name = core.pluginhandler.get_plugin_human_name(self.selected_plugin)
 
         OptionDialog(
-            parent=self,
+            application=self.application,
             title=_("Uninstall Plugin?"),
             message=_("Do you really want to uninstall plugin %s? "
-                      "This will remove any files the plugin has stored.") % human_plugin_name,
+                      "This will delete all settings and data stored by the plugin.") % plugin_human_name,
             buttons=[
                 ("cancel", _("_Cancel")),
                 ("ok", _("Uninstall"))
@@ -3608,32 +3748,17 @@ class PluginsPage:
         folder_path = core.pluginhandler.get_plugin_path(self.selected_plugin)
         open_folder_path(folder_path, create_folder=True)
 
-    def on_show_plugin_settings(self, *_args):
-
-        if self.selected_plugin is None:
-            return
-
-        metasettings = core.pluginhandler.get_plugin_metasettings(self.selected_plugin)
-
-        if not metasettings:
-            return
-
-        if self.plugin_settings_dialog is None:
-            self.plugin_settings_dialog = PluginSettings(self.application)
-
-        self.plugin_settings_dialog.load_options(self.selected_plugin, metasettings)
-        self.plugin_settings_dialog.present()
+    def on_plugin_settings(self, *_args):
+        self.application.on_plugin_settings(plugin_name=self.selected_plugin)
 
     def on_row_activated(self, _list_view, _iterator, column_id):
         if column_id == "human_name":
-            self.on_show_plugin_settings()
+            self.on_plugin_settings()
 
 
 class Preferences(Dialog):
 
     def __init__(self, application):
-
-        self.application = application
 
         (
             self.apply_button,
@@ -3647,7 +3772,7 @@ class Preferences(Dialog):
         ) = self.widgets = ui.load(scope=self, path="dialogs/preferences.ui")
 
         super().__init__(
-            parent=application.window,
+            application=application,
             modal=False,
             content_box=self.container,
             buttons_start=(self.cancel_button, self.export_button),
@@ -3660,7 +3785,6 @@ class Preferences(Dialog):
             show_title_buttons=False
         )
         add_css_class(self.widget, "preferences-border")
-        application.add_window(self.widget)
 
         if GTK_API_VERSION == 3:
             # Scroll to focused widgets
@@ -3825,7 +3949,8 @@ class Preferences(Dialog):
             "players": {},
             "words": {},
             "notifications": {},
-            "plugins": {}
+            "plugins": {},
+            "ctcp": {}
         }
 
         for page in self.pages.values():
@@ -4061,7 +4186,7 @@ class Preferences(Dialog):
         self.close()
 
         if not config.sections["ui"]["trayicon"]:
-            self.application.window.present()
+            self.application.activate()
 
         if rescan_required:
             core.shares.rescan_shares()
@@ -4082,7 +4207,7 @@ class Preferences(Dialog):
         current_date_time = time.strftime("%Y-%m-%d_%H-%M-%S")
 
         FileChooserSave(
-            parent=self,
+            application=self.application,
             callback=self.on_back_up_config_response,
             initial_folder=os.path.dirname(config.config_file_path),
             initial_file=f"config_backup_{current_date_time}.tar.bz2",

@@ -43,6 +43,13 @@
     padding-right: 10px;
 }
 
+button.narrow,
+menubutton.narrow > button {
+    min-width: 0;
+    padding-left: 4px;
+    padding-right: 4px;
+}
+
 /* Headings */
 
 .title-1 {
@@ -145,5 +152,13 @@ treeview button:not(:last-child):dir(ltr) > box,
 treeview button:not(:first-child):dir(rtl) > box {
     /* Add column header separators */
     box-shadow: 1px 0 0 0 alpha(@borders, 2.8);
+}
+
+entry.compact:focus,
+entry.compact:focus-within {
+    /* Remove focus ring from compact command entries */
+    border-color: transparent;
+    box-shadow: none;
+    outline: none;
 }
 

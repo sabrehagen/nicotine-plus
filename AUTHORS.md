@@ -1,5 +1,5 @@
 <!--
-  SPDX-FileCopyrightText: 2004-2025 Nicotine+ Contributors
+  SPDX-FileCopyrightText: 2004-2026 Nicotine+ Contributors
   SPDX-FileCopyrightText: 2003-2004 Nicotine Contributors
   SPDX-FileCopyrightText: 2002-2003 PySoulSeek Contributors
   SPDX-License-Identifier: GPL-3.0-or-later
@@ -12,6 +12,7 @@
 ### Mat (mathiascode)
  - Maintainer (2020–present)
  - Developer
+ - Designer
 
 ### Adam Cécile (eLvErDe)
  - Maintainer (2013–2016)
@@ -69,7 +70,7 @@
  - New and updated /alias
 
 ### INMCM
- - Nicotine+ topic maintainer on [ubuntuforums.org](https://ubuntuforums.org/showthread.php?t=196835)
+ - Nicotine+ topic maintainer on ubuntuforums.org
 
 ### suser-guru
  - Suse Linux packager
@@ -185,29 +186,32 @@
  - Maite Guix (2022)
 
 ### Chinese (Simplified)
+ - Poesty Li (2026)
  - Ys413 (2024)
  - Bonislaw (2023)
  - hylau (2023)
  - hadwin (2022)
 
 ### Czech
- - slrslr (2024–2025)
+ - slrslr (2024–2026)
  - burnmail123 (2021–2023)
 
 ### Danish
+ - Denisa Alicia Rissa (2026)
  - mathsped (2003–2004)
 
 ### Dutch
- - Toine Rademacher (toineenzo) (2023–2024)
- - Han Boetes (hboetes) (2021–2024)
+ - Han Boetes (hboetes) (2021–2026)
+ - Toine Rademacher (toineenzo) (2023–2025)
+ - Jan Wesselink (wesselaar) (2025)
  - Kenny Verstraete (2009)
  - nince78 (2007)
  - Ingmar K. Steen (Hyriand) (2003–2004)
 
 ### English
- - slook (2021–2024)
- - Han Boetes (hboetes) (2021–2024)
- - Mat (mathiascode) (2020–2024)
+ - Mat (mathiascode) (2020–2026)
+ - Han Boetes (hboetes) (2021–2026)
+ - slook (2021–2026)
  - Michael Labouebe (gfarmerfr) (2016)
  - daelstorm (2004–2009)
  - Ingmar K. Steen (Hyriand) (2003–2004)
@@ -216,7 +220,7 @@
  - phlostically (2021)
 
 ### Estonian
- - rimasx (2024)
+ - rimasx (2024-2026)
  - PriitUring (2023)
 
 ### Euskara
@@ -226,11 +230,11 @@
  - Kari Viittanen (Kalevi) (2006–2007)
 
 ### French
+ - Mohamed El Morabity (melmorabity) (2021–2024)
  - Saumon (2023)
  - subu_versus (2023)
  - zniavre (2007–2023)
  - Maxime Leroy (Lisapple) (2021–2022)
- - Mohamed El Morabity (melmorabity) (2021–2024)
  - m-balthazar (2020)
  - Michael Labouebe (gfarmerfr) (2016–2017)
  - Monsieur Poisson (2009–2010)
@@ -239,7 +243,8 @@
  - Julien Wajsberg (flashfr) (2003–2004)
 
 ### German
- - Han Boetes (hboetes) (2021–2024)
+ - Felix Hansen (Felix00xileF) (2025-2026)
+ - Han Boetes (hboetes) (2021–2026)
  - phelissimo_ (2023)
  - Meokater (2007)
  - (._.) (2007)
@@ -247,9 +252,12 @@
  - Ingmar K. Steen (Hyriand) (2003–2004)
 
 ### Hungarian
- - Szia Tomi (2022–2024)
+ - Szia Tomi (2022–2026)
  - Nils (2009)
  - David Balazs (djbaloo) (2006–2020)
+
+### Indonesian
+ - Delly Store (dellystore.07) (2025)
 
 ### Italian
  - Gabriele (Gabboxl) (2022–2023)
@@ -259,7 +267,7 @@
  - dbazza (2003–2004)
 
 ### Latvian
- - Pagal3 (2022–2025)
+ - Pagal3 (2022–2026)
 
 ### Lithuanian
  - mantas (2020)
@@ -269,13 +277,14 @@
  - Allan Nordhøy (comradekingu) (2021)
 
 ### Polish
+ - Matthaiks (Kityn) (2025-2026)
  - Mariusz (mariachini) (2017–2024)
  - Amun-Ra (2007)
  - thine (2007)
  - Wojciech Owczarek (owczi) (2003–2004)
 
 ### Portuguese (Brazil)
- - Havokdan (2022–2024)
+ - Havokdan (2022–2026)
  - Guilherme Santos (2022)
  - b1llso (2022)
  - Nicolas Abril (2021)
@@ -290,7 +299,7 @@
  - Slendi (xslendix) (2023)
 
 ### Russian
- - Kirill Feoktistov (SnIPeRSnIPeR) (2022–2024)
+ - Kirill Feoktistov (SnIPeRSnIPeR) (2022–2026)
  - Mehavoid (2021–2023)
  - AHOHNMYC (2022)
 
@@ -298,16 +307,17 @@
  - Jozef Říha (2006–2008)
 
 ### Spanish (Chile)
- - MELERIX (2021–2023)
+ - MELERIX (2021–2025)
  - tagomago (2021–2022)
  - Strange (2021)
  - Silvio Orta (2007)
  - Dreslo (2003–2004)
 
 ### Spanish (Spain)
+ - Lucas Vieites (2026)
+ - tagomago (2021–2025)
  - gallegonovato (2023–2024)
  - MELERIX (2021–2023)
- - tagomago (2021–2022)
  - Strange (2021)
  - Silvio Orta (2007)
  - Dreslo (2003–2004)
@@ -317,13 +327,16 @@
  - Markus Magnuson (alimony) (2003–2004)
 
 ### Tamil
- - தமிழ்நேரம் (2025)
+ - தமிழ்நேரம் (2025-2025)
+
+### Toki Pona
+ - Hannah Nosurname (jmejuniper) (2025)
 
 ### Turkish
- - Oğuz Ersen (2021–2024)
+ - Oğuz Ersen (2021–2026)
 
 ### Ukrainian
- - Oleg Gritsun (2024–2025)
+ - Олег Грицун (oleg.gritsun) (2024–2025)
  - uniss2209 (2022)
 
 
@@ -347,6 +360,7 @@
  - b1llso
  - baloo79
  - bgo-eiu
+ - Billy Enrique Herculano Madrid
  - blueboy
  - Bonislaw
  - boredcar
@@ -355,6 +369,7 @@
  - Bugmenot
  - burnmail123
  - ButterflyOfFire
+ - cardpuncher
  - Carlos Laviola
  - Cata
  - César Augusto do Nascimento
@@ -362,16 +377,21 @@
  - Christian Swinehart
  - chz
  - Coda
+ - Coool
  - cravings
  - cwpute
  - daelstorm
  - David Balazs
  - dbazza
+ - Delly Store
+ - Denisa Alicia Rissa
  - Dreslo
  - dtalens
  - Elias Groß
  - Emily
  - Enr1X
+ - Eric Zhang
+ - Ernie
  - Eryk Michalak
  - Everly
  - Felipe Nogaroto Gonzalez
@@ -388,10 +408,12 @@
  - Gustavo J. A. M. Carneiro
  - hadwin
  - Han Boetes
+ - Hannah Nosurname
  - Havokdan
  - hednod
  - Héliaz
  - homedirectory
+ - HUMET
  - hylau
  - ian andrew remsen
  - Ilya
@@ -400,6 +422,7 @@
  - INMCM
  - Inso-m-niaC
  - Jackson Baber
+ - Jan Wesselink
  - Jason Green
  - jat
  - Jean-Baptiste ALLAIN
@@ -423,9 +446,11 @@
  - ketacat
  - Kian-Meng Ang
  - Kip Warner
+ - Kira Toshi
  - Kirill Feoktistov
  - KOXXPL
  - Kylie McClain
+ - LedeetLMAO
  - lee8oi
  - Lene Preuss
  - Lev Gorodetskiy
@@ -443,6 +468,7 @@
  - mathsped
  - Matthaiks
  - Maxime Leroy
+ - meegle84
  - Mehavoid
  - MELERIX
  - MendelGusmao
@@ -458,6 +484,7 @@
  - ms-afk
  - Mutnick
  - mzf-guest
+ - n6id
  - Nachtalb
  - Nguyen Tuan Khoi
  - nicola
@@ -466,6 +493,7 @@
  - Nils
  - nince78
  - Nir Arbel
+ - NoPlagiarism
  - nyoooooooooooooooom
  - OffHand
  - Oğuz Ersen
@@ -483,7 +511,9 @@
  - quinox
  - Ramsey Harrison
  - redactedscribe
+ - reducedradius
  - rimasx
+ - rizkiv1
  - Saumon
  - SeeSchloss
  - sierracat
@@ -504,8 +534,10 @@
  - tagomago
  - thine
  - Timo Vanwynsberghe
+ - Tko Toradi
  - Toine Rademacher
  - tsointsoin
+ - turbomankor
  - (va)\*10^3
  - vasi
  - Vinícius Soares
@@ -525,6 +557,7 @@
  - zniavre
  - ZTetriminos
  - Žygimantas Beručka
+ - 大王叫我来巡山
  - தமிழ்நேரம்
 
 
@@ -534,8 +567,8 @@ Nicotine+ is licensed under the [GNU General Public License v3.0 or later](https
 with the following exceptions:
 
 **[tinytag](https://github.com/tinytag/tinytag) licensed under the MIT License.**  
-Copyright (c) 2014-2025 Tom Wallroth, Mat (mathiascode), et al.  
-Copyright (c) 2020-2025 Nicotine+ Contributors
+Copyright (c) 2014-2026 Tom Wallroth, Mat (mathiascode), et al.  
+Copyright (c) 2020-2026 Nicotine+ Contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -562,5 +595,5 @@ The above copyright notice and this permission notice shall be included in all
 copies or substantial portions of the Software.
 
 **IP2Location country data licensed under the [CC-BY-SA-4.0 License](https://creativecommons.org/licenses/by-sa/4.0/).**  
-Copyright (c) 2001–2024 Hexasoft Development Sdn. Bhd.  
+Copyright (c) 2001–2025 Hexasoft Development Sdn. Bhd.  
 Nicotine+ uses the IP2Location LITE database for [IP geolocation](https://lite.ip2location.com).

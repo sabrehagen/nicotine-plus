@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2021-2025 Nicotine+ Contributors
+# SPDX-FileCopyrightText: 2021-2026 Nicotine+ Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import sys
@@ -13,8 +13,10 @@ from pynicotine.logfacility import log
 
 class Application:
 
-    def __init__(self):
+    def __init__(self, isolated_mode, is_fallback):
 
+        self.isolated_mode = isolated_mode
+        self.is_fallback = is_fallback
         sys.excepthook = self.on_critical_error
 
         for log_level in ("download", "upload"):
@@ -31,7 +33,11 @@ class Application:
 
     def run(self):
 
+        core.init_components(isolated_mode=self.isolated_mode)
         core.start()
+
+        if self.is_fallback:
+            log.add(_("No graphical environment available, using headless (no GUI) mode"))
 
         if config.sections["server"]["auto_connect_startup"]:
             core.connect()
@@ -111,12 +117,12 @@ class Application:
     def on_shares_unavailable(self, shares):
 
         responses = "[Y/n/force] "
-        message = _("The following shares are unavailable:") + "\n\n"
+        shares_list_message = _("The following shares are unavailable:") + "\n\n"
 
         for virtual_name, folder_path in shares:
-            message += f'• "{virtual_name}" {folder_path}\n'
+            shares_list_message += f'• "{virtual_name}" {folder_path}\n'
 
-        message += "\n" + _("Verify that external disks are mounted and folder permissions are correct.")
-        message += "\n" + _("Retry rescan? %s") % responses
+        shares_list_message += "\n" + _("Verify that external disks are mounted and folder permissions are correct.")
 
-        cli.prompt(message, callback=self.on_shares_unavailable_response)
+        log.add(shares_list_message)
+        cli.prompt(_("Retry rescan? %s") % responses, callback=self.on_shares_unavailable_response)

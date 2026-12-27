@@ -1,5 +1,7 @@
-# SPDX-FileCopyrightText: 2022-2025 Nicotine+ Contributors
+# SPDX-FileCopyrightText: 2022-2026 Nicotine+ Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
+
+from __future__ import annotations
 
 try:
     # Enable line editing and history
@@ -10,16 +12,16 @@ try:
     except Exception as curses_error:
         raise ImportError from curses_error
 
-    READLINE_ENABLED = True
-
 except ImportError:
     # Readline is not available on this OS
-    READLINE_ENABLED = False
+    readline = None
 
+import os
 import sys
 import time
 
 from collections import deque
+from collections.abc import Callable
 from getpass import getpass
 from threading import Thread
 
@@ -37,7 +39,7 @@ class CLIInputProcessor(Thread):
         self.prompt_callback = None
         self.prompt_silent = False
 
-    def run(self):
+    def run(self) -> None:
 
         while True:
             # Small time window to set custom prompt
@@ -50,7 +52,7 @@ class CLIInputProcessor(Thread):
                 # CLI input prompt is no longer available
                 return
 
-    def _handle_prompt_callback(self, user_input, callback):
+    def _handle_prompt_callback(self, user_input: str, callback) -> bool:
 
         if not callback:
             return False
@@ -58,7 +60,7 @@ class CLIInputProcessor(Thread):
         events.invoke_main_thread(callback, user_input)
         return True
 
-    def _handle_prompt_command(self, user_input):
+    def _handle_prompt_command(self, user_input: str) -> bool:
 
         if not user_input:
             return False
@@ -66,19 +68,18 @@ class CLIInputProcessor(Thread):
         command, _separator, args = user_input.strip().partition(" ")
         args = args.strip()
 
-        if command.startswith("/"):
-            command = command[1:]
+        command = command.removeprefix("/")
 
         events.emit_main_thread("cli-command", command, args)
         return True
 
-    def _handle_prompt(self):
+    def _handle_prompt(self) -> None:
 
         callback = self.prompt_callback
         input_func = getpass if self.prompt_silent else input
         self.has_custom_prompt = (callback is not None)
 
-        user_input = input_func(self.prompt_message)
+        user_input = input_func(f"\r{self.prompt_message}")
 
         self.has_custom_prompt = False
         self.prompt_message = ""
@@ -94,9 +95,9 @@ class CLIInputProcessor(Thread):
         # No custom prompt, treat input as command
         self._handle_prompt_command(user_input)
 
-    def get_prompt_line(self):
+    def get_prompt_line(self) -> str:
 
-        if not READLINE_ENABLED or not self.is_alive():
+        if readline is None or not self.is_alive():
             return ""
 
         return f"{self.prompt_message}{readline.get_line_buffer()}"  # pylint: disable=no-member
@@ -114,7 +115,7 @@ class CLI:
 
         events.connect("quit", self._quit)
 
-    def enable_prompt(self):
+    def enable_prompt(self) -> None:
 
         if not self._has_tty:
             return
@@ -129,7 +130,7 @@ class CLI:
 
         self._input_processor.start()
 
-    def enable_logging(self):
+    def enable_logging(self) -> None:
 
         for event_name, callback in (
             ("cli-prompt-finished", self._cli_prompt_finished),
@@ -137,16 +138,20 @@ class CLI:
         ):
             events.connect(event_name, callback)
 
-    def prompt(self, message, callback, is_silent=False):
+    def prompt(self, message: str, callback: Callable[[str], None], is_silent: bool = False) -> None:
 
         if not self._has_tty:
+            return
+
+        if "\n" in message:
+            self._print_log_message("CLI prompt failed (message cannot be multiple lines)")
             return
 
         self._input_processor.prompt_message = message
         self._input_processor.prompt_callback = callback
         self._input_processor.prompt_silent = is_silent
 
-    def _print_log_message(self, log_message, prompt_line=None):
+    def _print_log_message(self, log_message, prompt_line=None) -> None:
 
         try:
             if prompt_line:
@@ -156,15 +161,19 @@ class CLI:
                 print(log_message)
 
         except OSError:
-            # stdout is gone, prevent future errors
+            # stdout is gone, redirect to /dev/null to prevent future exceptions if someone
+            # else tries to write to it
+            if sys.stdout is not None:
+                os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+
             events.disconnect("log-message", self._log_message)
             self._log_message_queue.clear()
 
-    def _cli_prompt_finished(self):
+    def _cli_prompt_finished(self) -> None:
         while self._log_message_queue:
             self._print_log_message(self._log_message_queue.popleft())
 
-    def _log_message(self, timestamp_format, msg, _title, _level):
+    def _log_message(self, timestamp_format, msg, _title, _level) -> None:
 
         if timestamp_format:
             timestamp = time.strftime(timestamp_format)
@@ -172,7 +181,7 @@ class CLI:
         else:
             log_message = msg
 
-        if self._input_processor.has_custom_prompt and not READLINE_ENABLED:
+        if self._input_processor.has_custom_prompt and readline is None:
             # Unless there's a way to avoid overwriting the prompt and user
             # input, don't print log messages while custom prompt is active
             self._log_message_queue.append(log_message)
@@ -180,7 +189,7 @@ class CLI:
 
         self._print_log_message(log_message, prompt_line=self._input_processor.get_prompt_line())
 
-    def _quit(self):
+    def _quit(self) -> None:
         """Restores TTY attributes and re-enables echo on quit."""
 
         if self._tty_attributes is None:

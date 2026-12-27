@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  SPDX-FileCopyrightText: 2004-2025 Nicotine+ Contributors
+  SPDX-FileCopyrightText: 2004-2026 Nicotine+ Contributors
   SPDX-FileCopyrightText: 2003-2004 Nicotine Contributors
   SPDX-License-Identifier: GPL-3.0-or-later
 -->
@@ -410,7 +410,7 @@
                         <property name="height-request">24</property>
                         <property name="hexpand">True</property>
                         <property name="label" translatable="yes">Upload Slot Available</property>
-                        <property name="mnemonic-widget">filter_free_slot_toggle</property>
+                        <property name="mnemonic-widget">filter_slot_available_toggle</property>
                         <property name="visible">True</property>
                         <property name="wrap">True</property>
                         <property name="wrap-mode">word-char</property>
@@ -418,8 +418,8 @@
                       </object>
                     </child>
                     <child>
-                      <object class="GtkSwitch" id="filter_free_slot_toggle">
-                        <property name="tooltip-text" translatable="yes">Only show results from users with an available upload slot.</property>
+                      <object class="GtkSwitch" id="filter_slot_available_toggle">
+                        <property name="tooltip-text" translatable="yes">Only show results from users with an available upload slot</property>
                         <property name="valign">center</property>
                         <property name="visible">True</property>
                       </object>
@@ -444,7 +444,7 @@
                     </child>
                     <child>
                       <object class="GtkSwitch" id="filter_public_files_toggle">
-                        <property name="tooltip-text" translatable="yes">Only show files that are shared publicly.</property>
+                        <property name="tooltip-text" translatable="yes">Only show files that are shared publicly</property>
                         <property name="valign">center</property>
                         <property name="visible">True</property>
                       </object>
@@ -488,7 +488,7 @@
                     <property name="height-request">24</property>
                     <property name="hexpand">True</property>
                     <property name="label" translatable="yes">Respond to search requests from other users</property>
-                    <property name="mnemonic-widget">repond_search_requests_toggle</property>
+                    <property name="mnemonic-widget">respond_search_requests_toggle</property>
                     <property name="visible">True</property>
                     <property name="wrap">True</property>
                     <property name="wrap-mode">word-char</property>
@@ -496,7 +496,7 @@
                   </object>
                 </child>
                 <child>
-                  <object class="GtkSwitch" id="repond_search_requests_toggle">
+                  <object class="GtkSwitch" id="respond_search_requests_toggle">
                     <property name="valign">center</property>
                     <property name="visible">True</property>
                   </object>
@@ -505,7 +505,7 @@
             </child>
             <child>
               <object class="GtkRevealer">
-                <property name="reveal-child" bind-source="repond_search_requests_toggle" bind-property="active" bind-flags="bidirectional|sync-create"/>
+                <property name="reveal-child" bind-source="respond_search_requests_toggle" bind-property="active" bind-flags="bidirectional|sync-create"/>
                 <property name="transition-type">slide-down</property>
                 <property name="visible">True</property>
                 <child>

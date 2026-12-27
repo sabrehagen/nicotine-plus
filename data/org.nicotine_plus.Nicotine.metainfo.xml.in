@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  SPDX-FileCopyrightText: 2020-2025 Nicotine+ Contributors
+  SPDX-FileCopyrightText: 2020-2026 Nicotine+ Contributors
   SPDX-License-Identifier: CC0-1.0
 -->
 <component type="desktop-application">
@@ -12,13 +12,13 @@
   <summary>Browse the Soulseek network</summary>
   <description>
     <p>
-      Nicotine+ is a graphical client for the Soulseek peer-to-peer
-      network.
+      Nicotine+ is a graphical client for the Soulseek peer-to-peer network.
     </p>
     <p>
-      Nicotine+ aims to be a lightweight, pleasant, free and open
-      source (FOSS) alternative to the official Soulseek client, while
-      also providing a comprehensive set of features.
+      Share files, chat, and find people with similar interests. Nicotine+
+      is user-friendly, fast, free, and open source. It provides features
+      and refinements that focus on usability, while remaining compatible
+      with other Soulseek clients.
     </p>
   </description>
   <branding>
@@ -86,10 +86,11 @@
     <content_attribute id="social-info">mild</content_attribute>
   </content_rating>
   <releases>
-    <release version="3.4.0.dev1" date="2025-03-14" type="development"/>
-    <release version="3.3.10" date="2025-03-10">
+    <release version="3.4.0.dev2" date="2026-09-16" type="development"/>
+    <release version="3.3.11" date="2026-09-16">
       <url>https://nicotine-plus.org/NEWS</url>
     </release>
+    <release version="3.3.10" date="2025-03-10"/>
     <release version="3.3.9" date="2025-03-09"/>
     <release version="3.3.8" date="2025-02-24"/>
     <release version="3.3.7" date="2024-12-15"/>

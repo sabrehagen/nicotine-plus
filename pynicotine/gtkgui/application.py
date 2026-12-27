@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2020-2025 Nicotine+ Contributors
+# SPDX-FileCopyrightText: 2020-2026 Nicotine+ Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import os
@@ -17,6 +17,7 @@ from pynicotine.config import config
 from pynicotine.core import core
 from pynicotine.events import events
 from pynicotine.logfacility import log
+from pynicotine.privatechat import MessageTarget
 from pynicotine.shares import PermissionLevel
 from pynicotine.slskmessages import UserStatus
 from pynicotine.utils import open_uri
@@ -56,12 +57,16 @@ class Application:
 
     def __init__(self, start_hidden, ci_mode, isolated_mode, multi_instance):
 
-        self._instance = Gtk.Application(application_id=pynicotine.__application_id__)
-        GLib.set_application_name(pynicotine.__application_name__)
-        GLib.set_prgname(pynicotine.__application_id__)
+        flags = Gio.ApplicationFlags.HANDLES_OPEN
 
         if multi_instance:
-            self._instance.set_flags(Gio.ApplicationFlags.NON_UNIQUE)
+            flags |= Gio.ApplicationFlags.NON_UNIQUE
+
+        self._instance = Gtk.Application(
+            application_id=pynicotine.__application_id__, flags=flags, register_session=True
+        )
+        GLib.set_application_name(pynicotine.__application_name__)
+        GLib.set_prgname(pynicotine.__application_id__)
 
         self.start_hidden = start_hidden
         self.ci_mode = ci_mode
@@ -71,6 +76,8 @@ class Application:
         self.about = None
         self.fast_configure = None
         self.preferences = None
+        self.plugin_menu = None
+        self.plugin_settings = None
         self.chat_history = None
         self.room_list = None
         self.file_properties = None
@@ -83,6 +90,9 @@ class Application:
         self.previous_download_folder = None
         self.previous_file_download_folder = None
 
+        self._pending_files = []
+        self._inhibit_logout_cookie = None
+
         # Show errors in the GUI from here on
         sys.excepthook = self.on_critical_error
 
@@ -90,30 +100,20 @@ class Application:
         # language, we need to revise this.
         Gtk.Widget.set_default_direction(Gtk.TextDirection.LTR)
 
-        self._instance.connect("activate", self.on_activate)
-        self._instance.connect("shutdown", self.on_shutdown)
-
-        for event_name, callback in (
-            ("confirm-quit", self.on_confirm_quit),
-            ("invalid-password", self.on_invalid_password),
-            ("invalid-username", self.on_invalid_username),
-            ("quit", self._instance.quit),
-            ("server-login", self._update_user_status),
-            ("server-disconnect", self._update_user_status),
-            ("setup", self.on_fast_configure),
-            ("shares-unavailable", self.on_shares_unavailable),
-            ("show-notification", self._show_notification),
-            ("show-chatroom-notification", self._show_chatroom_notification),
-            ("show-download-notification", self._show_download_notification),
-            ("show-private-chat-notification", self._show_private_chat_notification),
-            ("show-search-notification", self._show_search_notification),
-            ("show-upload-notification", self._show_upload_notification),
-            ("user-status", self.on_user_status)
+        for signal_name, callback in (
+            ("startup", self.on_startup),
+            ("activate", self.on_activate),
+            ("open", self.on_open),
+            ("query-end", self.on_query_end),
+            ("shutdown", self.on_shutdown)
         ):
-            events.connect(event_name, callback)
+            self._instance.connect(signal_name, callback)
 
-    def run(self):
-        return self._instance.run()
+    def run(self, argv):
+        return self._instance.run(argv)
+
+    def activate(self):
+        self._instance.activate()
 
     def add_action(self, action):
         self._instance.add_action(action)
@@ -127,8 +127,28 @@ class Application:
     def add_window(self, window):
         self._instance.add_window(window)
 
+    def remove_window(self, window):
+        self._instance.remove_window(window)
+
     def get_accels_for_action(self, action_name):
         return self._instance.get_accels_for_action(action_name)
+
+    def _inhibit_logout(self, reason):
+
+        if self._inhibit_logout_cookie:
+            return
+
+        self._inhibit_logout_cookie = self._instance.inhibit(
+            self.window.widget, Gtk.ApplicationInhibitFlags.LOGOUT, reason
+        )
+
+    def _uninhibit_logout(self):
+
+        if not self._inhibit_logout_cookie:
+            return
+
+        self._instance.uninhibit(self._inhibit_logout_cookie)
+        self._inhibit_logout_cookie = None
 
     def _set_up_actions(self):
 
@@ -147,28 +167,22 @@ class Application:
             ("message-downloading-users", self.on_message_downloading_users, None, False),
             ("message-buddies", self.on_message_buddies, None, False),
             ("wishlist", self.on_wishlist, None, True),
+            ("personal-profile", self.on_personal_profile, None, True),
+            ("configure-shares", self.on_configure_shares, None, True),
+            ("configure-ignored-users", self.on_configure_ignored_users, None, True),
+            ("configure-plugins", self.on_configure_plugins, None, True),
+            ("preferences", self.on_preferences, None, True),
             ("confirm-quit", self.on_confirm_quit_request, None, True),
             ("force-quit", self.on_force_quit_request, None, True),
             ("quit", self.on_quit_request, None, True),
 
             # Shares
             ("rescan-shares", self.on_rescan_shares, None, True),
+            ("stop-scanner", self.on_stop_scanner, None, True),
             ("browse-public-shares", self.on_browse_public_shares, None, True),
             ("browse-buddy-shares", self.on_browse_buddy_shares, None, True),
             ("browse-trusted-shares", self.on_browse_trusted_shares, None, True),
             ("load-shares-from-disk", self.on_load_shares_from_disk, None, True),
-
-            # Configuration
-            ("preferences", self.on_preferences, None, True),
-            ("configure-shares", self.on_configure_shares, None, True),
-            ("configure-downloads", self.on_configure_downloads, None, True),
-            ("configure-uploads", self.on_configure_uploads, None, True),
-            ("configure-chats", self.on_configure_chats, None, True),
-            ("configure-searches", self.on_configure_searches, None, True),
-            ("configure-ignored-users", self.on_configure_ignored_users, None, True),
-            ("configure-account", self.on_configure_account, None, True),
-            ("configure-user-profile", self.on_configure_user_profile, None, True),
-            ("personal-profile", self.on_personal_profile, None, True),
 
             # Notifications
             ("chatroom-notification-activated", self.on_chatroom_notification_activated, "s", True),
@@ -237,7 +251,7 @@ class Application:
             ("app.force-quit", ["<Primary><Alt>q"]),
             ("app.quit", ["<Primary>q"]),  # Only used to show accelerator in menus
             ("app.rescan-shares", ["<Shift><Primary>r"]),
-            ("app.keyboard-shortcuts", ["<Primary>question", "F1"]),
+            ("app.keyboard-shortcuts", ["F1", "<Primary>question"]),
             ("app.preferences", ["<Primary>comma", "<Primary>p"]),
 
             # Window accelerators
@@ -284,6 +298,13 @@ class Application:
         # Disable Alt+1-9 accelerators for numpad keys to avoid conflict with Alt codes
         self._set_accels_for_action("app.disabled", numpad_accels)
 
+    def _open_pending_files(self):
+
+        for file in self._pending_files:
+            core.userbrowse.open_soulseek_url(file.get_uri())
+
+        self._pending_files.clear()
+
     def _update_user_status(self, *_args):
 
         status = core.users.login_status
@@ -305,7 +326,7 @@ class Application:
         menu.add_items(
             ("=" + _("_Connect"), "app.connect"),
             ("=" + _("_Disconnect"), "app.disconnect"),
-            ("#" + _("Soulseek _Privileges"), "app.soulseek-privileges"),
+            ("#" + _("Soulseek Pri_vileges"), "app.soulseek-privileges"),
             ("", None)
         )
 
@@ -362,6 +383,87 @@ class Application:
 
         return menu
 
+    def create_plugin_menu(self, *_args):
+
+        from pynicotine.gtkgui.widgets.popupmenu import PopupMenu
+
+        if self.plugin_menu is None:
+            self.plugin_menu = PopupMenu(self)
+
+        has_actions = bool(core.pluginhandler.actions)
+        menu_button = self.plugin_menu.menu_button
+
+        if menu_button is not None:
+            self.plugin_menu.set_menu_button(None)
+
+        self.plugin_menu.clear()
+
+        if not has_actions:
+            self.plugin_menu.add_items(("#" + _("No Plugin Actions"), None))
+
+        for plugin_name, actions in sorted(core.pluginhandler.actions.items()):
+            submenu = PopupMenu(self)
+            has_settings = bool(core.pluginhandler.get_plugin_metasettings(plugin_name))
+
+            try:
+                info = core.pluginhandler.get_plugin_info(plugin_name)
+                human_plugin_name = info.get("Name", plugin_name)
+            except OSError:
+                human_plugin_name = plugin_name
+
+            for data in actions.values():
+                label = data["label"]
+                callback = data["callback"]
+
+                if data.get("context") is not None:
+                    continue
+
+                def on_callback(_action, _state, callback):
+                    callback()
+
+                submenu.add_items(("=" + label, on_callback, callback))
+
+            if has_settings:
+                def on_plugin_settings(_action, _state, plugin_name):
+                    self.on_plugin_settings(plugin_name=plugin_name)
+
+                submenu.add_items(
+                    ("", None),
+                    ("#" + _("Plugin _Settings"), on_plugin_settings, plugin_name)
+                )
+
+            submenu.update_model()
+
+            for data in actions.values():
+                label = data["label"]
+                enabled = data["enabled"]
+
+                submenu.actions[label].set_enabled(enabled)
+
+            self.plugin_menu.add_items((">" + human_plugin_name.replace("_", "__"), submenu))
+
+        self.plugin_menu.add_items(
+            ("", None),
+            ("#" + _("_Manage Plugins"), "app.configure-plugins")
+        )
+
+        self.plugin_menu.update_model()
+
+        if not has_actions:
+            self.plugin_menu.actions[_("No Plugin Actions")].set_enabled(False)
+
+        if menu_button is not None:
+            self.plugin_menu.set_menu_button(menu_button)
+
+        return self.plugin_menu
+
+    def _create_window_menu(self):
+
+        from pynicotine.gtkgui.widgets.popupmenu import PopupMenu
+
+        menu = PopupMenu(self)
+        return menu
+
     def _create_help_menu(self):
 
         from pynicotine.gtkgui.widgets.popupmenu import PopupMenu
@@ -393,8 +495,14 @@ class Application:
         menu.add_items(
             (">" + _("_File"), self._create_file_menu()),
             (">" + _("_Shares"), self._create_shares_menu()),
-            (">" + _("_Help"), self._create_help_menu())
+            (">" + _("_Plugins"), self.create_plugin_menu())
         )
+
+        if (GTK_API_VERSION, GTK_MINOR_VERSION) >= (4, 20) and sys.platform == "darwin":
+            # Special macOS submenu for window actions
+            menu.add_items((">" + _("_Window"), self._create_window_menu()))
+
+        menu.add_items((">" + _("_Help"), self._create_help_menu()))
 
         menu.update_model()
         self._instance.set_menubar(menu.model)
@@ -464,15 +572,12 @@ class Application:
         except Exception as error:
             log.add(_("Unable to show notification: %s"), error)
 
-    def _show_chatroom_notification(self, room, message, title=None, high_priority=False):
+    def _show_chatroom_notification(self, room_name, message, title=None, high_priority=False):
 
         self._show_notification(
-            message, title, action="app.chatroom-notification-activated", action_target=room,
+            message, title, action="app.chatroom-notification-activated", action_target=room_name,
             high_priority=high_priority
         )
-
-        if high_priority:
-            self.window.set_urgency_hint(True)
 
     def _show_download_notification(self, message, title=None, high_priority=False):
 
@@ -481,13 +586,12 @@ class Application:
             high_priority=high_priority
         )
 
-    def _show_private_chat_notification(self, user, message, title=None):
+    def _show_private_chat_notification(self, username, message, title=None):
 
         self._show_notification(
-            message, title, action="app.private-chat-notification-activated", action_target=user,
+            message, title, action="app.private-chat-notification-activated", action_target=username,
             high_priority=True
         )
-        self.window.set_urgency_hint(True)
 
     def _show_search_notification(self, search_token, message, title=None):
 
@@ -503,6 +607,17 @@ class Application:
         )
 
     # Core Events #
+
+    def on_server_login(self, msg):
+
+        if not msg.success:
+            return
+
+        self._update_user_status()
+        self._open_pending_files()
+
+    def on_server_disconnect(self, *_args):
+        self._update_user_status()
 
     def on_confirm_quit_response(self, dialog, response_id, _data):
 
@@ -542,7 +657,7 @@ class Application:
         ]
 
         OptionDialog(
-            parent=self.window,
+            application=self,
             title=_("Quit Nicotine+"),
             message=message,
             buttons=buttons,
@@ -563,7 +678,7 @@ class Application:
             shares_list_message += f'• "{virtual_name}" {folder_path}\n'
 
         OptionDialog(
-            parent=self.window,
+            application=self,
             title=_("Shares Not Available"),
             message=_("Verify that external disks are mounted and folder permissions are correct."),
             long_message=shares_list_message,
@@ -582,9 +697,63 @@ class Application:
     def on_invalid_username(self, *_args):
         self.on_fast_configure(invalid_username=True)
 
+    def on_room_invitation_rejected_response(self, _dialog, _response_id, username):
+        core.privatechat.show_user(username)
+
+    def on_room_invitation_rejected(self, username):
+
+        from pynicotine.gtkgui.widgets.dialogs import OptionDialog
+
+        OptionDialog(
+            application=self,
+            title=_("Room Invitation Rejected"),
+            message=_("User %(user)s has not enabled private room invitations. Message them and ask "
+                      "them to do so before inviting them again.") % {"user": username},
+            buttons=[
+                ("cancel", _("_Cancel")),
+                ("open_chat", _("Open _Private Chat"))
+            ],
+            callback=self.on_room_invitation_rejected_response,
+            callback_data=username
+        ).present()
+
     def on_user_status(self, msg):
-        if msg.user == core.users.login_username:
+        if msg.username == core.users.login_username:
             self._update_user_status()
+
+    def on_plugin_loaded(self, plugin_name):
+        if plugin_name in core.pluginhandler.actions:
+            self.create_plugin_menu()
+
+    def on_plugin_unloaded(self, _plugin_name):
+        self.create_plugin_menu()
+
+    def on_plugin_action_updated(self, plugin_name, action_id):
+
+        if plugin_name not in core.pluginhandler.actions:
+            return
+
+        if action_id not in core.pluginhandler.actions[plugin_name]:
+            return
+
+        try:
+            info = core.pluginhandler.get_plugin_info(plugin_name)
+            human_plugin_name = info.get("Name", plugin_name)
+        except OSError:
+            human_plugin_name = plugin_name
+
+        human_plugin_name = human_plugin_name.replace("_", "__")
+
+        if human_plugin_name not in self.plugin_menu.items:
+            return
+
+        data = core.pluginhandler.actions[plugin_name][action_id]
+        label = data["label"]
+        enabled = data["enabled"]
+        submenu_model = self.plugin_menu.items[human_plugin_name].get_link("submenu")
+        submenu = next(menu for menu in self.plugin_menu.submenus if menu.model == submenu_model)
+
+        submenu.actions[label].set_enabled(enabled)
 
     # Actions #
 
@@ -599,15 +768,50 @@ class Application:
     def on_soulseek_privileges(self, *_args):
         core.users.request_check_privileges(should_open_url=True)
 
-    def on_preferences(self, *_args, page_id="network"):
+    def on_preferences(self, *_args, page_id=None):
 
         if self.preferences is None:
             from pynicotine.gtkgui.dialogs.preferences import Preferences
             self.preferences = Preferences(self)
 
         self.preferences.set_settings()
-        self.preferences.set_active_page(page_id)
+
+        if page_id:
+            self.preferences.set_active_page(page_id)
+
+        elif self.window.is_visible():
+            page_ids = {
+                "search": "searches",
+                "downloads": "downloads",
+                "uploads": "uploads",
+                "userbrowse": "shares",
+                "userinfo": "user-profile",
+                "private": "chats",
+                "userlist": "network",
+                "chatrooms": "chats",
+                "interests": "user-profile"
+            }
+            page_id = page_ids.get(self.window.current_page_id)
+            self.preferences.set_active_page(page_id)
+
         self.preferences.present()
+
+    def on_plugin_settings(self, *_args, plugin_name=None):
+
+        if plugin_name is None:
+            return
+
+        metasettings = core.pluginhandler.get_plugin_metasettings(plugin_name)
+
+        if not metasettings:
+            return
+
+        if self.plugin_settings is None:
+            from pynicotine.gtkgui.dialogs.pluginsettings import PluginSettings
+            self.plugin_settings = PluginSettings(self)
+
+        self.plugin_settings.load_options(plugin_name, metasettings)
+        self.plugin_settings.present()
 
     def on_set_debug_level(self, action, state, level):
 
@@ -660,7 +864,6 @@ class Application:
         self.fast_configure.invalid_password = invalid_password
         self.fast_configure.invalid_username = invalid_username
 
-        self.fast_configure.set_parent(self.preferences if preferences_visible else self.window)
         self.fast_configure.present()
 
     def on_keyboard_shortcuts(self, *_args):
@@ -711,44 +914,44 @@ class Application:
 
     def on_chatroom_notification_activated(self, _action, room_variant):
 
-        room = room_variant.get_string()
-        core.chatrooms.show_room(room)
+        self.activate()
 
-        self.window.present()
+        room_name = room_variant.get_string()
+        core.chatrooms.show_room(room_name)
 
     def on_private_chat_notification_activated(self, _action, user_variant):
 
-        user = user_variant.get_string()
-        core.privatechat.show_user(user)
+        self.activate()
 
-        self.window.present()
+        username = user_variant.get_string()
+        core.privatechat.show_user(username)
 
     def on_search_notification_activated(self, _action, search_token_variant):
+
+        self.activate()
 
         search_token = int(search_token_variant.get_string())
         core.search.show_search(search_token)
 
-        self.window.present()
-
     def on_downloads(self, *_args):
+        self.activate()
         self.window.change_main_page(self.window.downloads_page)
-        self.window.present()
 
     def on_uploads(self, *_args):
+        self.activate()
         self.window.change_main_page(self.window.uploads_page)
-        self.window.present()
 
     def on_private_chat(self, *_args):
+        self.activate()
         self.window.change_main_page(self.window.private_page)
-        self.window.present()
 
     def on_chat_rooms(self, *_args):
+        self.activate()
         self.window.change_main_page(self.window.chatrooms_page)
-        self.window.present()
 
     def on_searches(self, *_args):
+        self.activate()
         self.window.change_main_page(self.window.search_page)
-        self.window.present()
 
     def on_message_users_response(self, dialog, _response_id, target):
 
@@ -762,12 +965,12 @@ class Application:
         from pynicotine.gtkgui.widgets.dialogs import EntryDialog
 
         EntryDialog(
-            parent=self.window,
+            application=self,
             title=_("Message Downloading Users"),
             message=_("Send private message to all users who are downloading from you:"),
             action_button_label=_("_Send"),
             callback=self.on_message_users_response,
-            callback_data="downloading",
+            callback_data=MessageTarget.DOWNLOADING,
             show_emoji_icon=True
         ).present()
 
@@ -776,17 +979,20 @@ class Application:
         from pynicotine.gtkgui.widgets.dialogs import EntryDialog
 
         EntryDialog(
-            parent=self.window,
+            application=self,
             title=_("Message Buddies"),
             message=_("Send private message to all online buddies:"),
             action_button_label=_("_Send"),
             callback=self.on_message_users_response,
-            callback_data="buddies",
+            callback_data=MessageTarget.BUDDIES,
             show_emoji_icon=True
         ).present()
 
     def on_rescan_shares(self, *_args):
         core.shares.rescan_shares()
+
+    def on_stop_scanner(self, *_args):
+        core.shares.stop_scanner()
 
     def on_browse_public_shares(self, *_args):
         core.userbrowse.browse_local_shares(permission_level=PermissionLevel.PUBLIC, new_request=True)
@@ -806,7 +1012,7 @@ class Application:
         from pynicotine.gtkgui.widgets.filechooser import FileChooser
 
         FileChooser(
-            parent=self.window,
+            application=self,
             title=_("Select a Saved Shares List File"),
             callback=self.on_load_shares_from_disk_selected,
             initial_folder=core.userbrowse.create_user_shares_folder(),
@@ -819,26 +1025,11 @@ class Application:
     def on_configure_shares(self, *_args):
         self.on_preferences(page_id="shares")
 
-    def on_configure_searches(self, *_args):
-        self.on_preferences(page_id="searches")
-
-    def on_configure_chats(self, *_args):
-        self.on_preferences(page_id="chats")
-
-    def on_configure_downloads(self, *_args):
-        self.on_preferences(page_id="downloads")
-
-    def on_configure_uploads(self, *_args):
-        self.on_preferences(page_id="uploads")
-
     def on_configure_ignored_users(self, *_args):
         self.on_preferences(page_id="ignored-users")
 
-    def on_configure_account(self, *_args):
-        self.on_preferences(page_id="network")
-
-    def on_configure_user_profile(self, *_args):
-        self.on_preferences(page_id="user-profile")
+    def on_configure_plugins(self, *_args):
+        self.on_preferences(page_id="plugins")
 
     def on_window_hide_unhide(self, *_args):
 
@@ -846,7 +1037,7 @@ class Application:
             self.window.hide()
             return
 
-        self.window.present()
+        self.activate()
 
     def on_away_accelerator(self, action, *_args):
         """Ctrl+H: Away/Online toggle."""
@@ -892,7 +1083,7 @@ class Application:
         from pynicotine.gtkgui.widgets.dialogs import OptionDialog
 
         OptionDialog(
-            parent=self.window,
+            application=self,
             title=_("Critical Error"),
             message=_("Nicotine+ has encountered a critical error and needs to exit. "
                       "Please copy the following message and include it in a bug report:"),
@@ -921,7 +1112,7 @@ class Application:
             while traceback.tb_next:
                 file_path = traceback.tb_frame.f_code.co_filename
 
-                for plugin_name in core.pluginhandler.enabled_plugins:
+                for plugin_name in core.pluginhandler.loaded_plugins:
                     plugin_path = core.pluginhandler.get_plugin_path(plugin_name)
 
                     if file_path.startswith(plugin_path):
@@ -963,16 +1154,34 @@ class Application:
     def on_process_thread_events(self):
         return events.process_thread_events()
 
-    def on_activate(self, *_args):
+    def on_startup(self, *_args):
 
-        if self.window:
-            # Show the window of the running application instance
-            self.window.present()
-            return
+        core.init_components(isolated_mode=self.isolated_mode)
 
-        from pynicotine.gtkgui.dialogs.chathistory import ChatHistory
-        from pynicotine.gtkgui.dialogs.roomlist import RoomList
-        from pynicotine.gtkgui.mainwindow import MainWindow
+        for event_name, callback in (
+            ("confirm-quit", self.on_confirm_quit),
+            ("plugin-action-disabled", self.on_plugin_action_updated),
+            ("plugin-action-enabled", self.on_plugin_action_updated),
+            ("plugin-loaded", self.on_plugin_loaded),
+            ("plugin-unloaded", self.on_plugin_unloaded),
+            ("invalid-password", self.on_invalid_password),
+            ("invalid-username", self.on_invalid_username),
+            ("room-invitation-rejected", self.on_room_invitation_rejected),
+            ("quit", self._instance.quit),
+            ("server-login", self.on_server_login),
+            ("server-disconnect", self.on_server_disconnect),
+            ("setup", self.on_fast_configure),
+            ("shares-unavailable", self.on_shares_unavailable),
+            ("show-notification", self._show_notification),
+            ("show-chatroom-notification", self._show_chatroom_notification),
+            ("show-download-notification", self._show_download_notification),
+            ("show-private-chat-notification", self._show_private_chat_notification),
+            ("show-search-notification", self._show_search_notification),
+            ("show-upload-notification", self._show_upload_notification),
+            ("user-status", self.on_user_status)
+        ):
+            events.connect(event_name, callback)
+
         from pynicotine.gtkgui.widgets.theme import load_icons
         from pynicotine.gtkgui.widgets.trayicon import TrayIcon
 
@@ -983,6 +1192,18 @@ class Application:
         self._set_up_menubar()
 
         self.tray_icon = TrayIcon(self)
+
+    def on_activate(self, *_args):
+
+        if self.window:
+            # Show the window of the running application instance
+            self.window.present()
+            return
+
+        from pynicotine.gtkgui.dialogs.chathistory import ChatHistory
+        from pynicotine.gtkgui.dialogs.roomlist import RoomList
+        from pynicotine.gtkgui.mainwindow import MainWindow
+
         self.window = MainWindow(self)
         self.chat_history = ChatHistory(self)
         self.room_list = RoomList(self)
@@ -1000,12 +1221,27 @@ class Application:
             core.connect()
 
         # Check command line option and config option
-        start_hidden = (self.start_hidden or (self.tray_icon.available
-                                              and config.sections["ui"]["trayicon"]
-                                              and config.sections["ui"]["startup_hidden"]))
+        start_hidden = self.start_hidden or config.sections["ui"]["startup_hidden"]
+        is_tray_icon_enabled = self.tray_icon.available and config.sections["ui"]["trayicon"]
 
-        if not start_hidden:
-            self.window.present()
+        if start_hidden and is_tray_icon_enabled:
+            return
+
+        self.window.present()
+
+        if start_hidden:
+            self.window.minimize()
+
+    def on_open(self, _application, files, _num_files, _hint):
+
+        self.activate()
+
+        self._pending_files.extend(files)
+        core.connect()
+        self.window.present()
+
+        if core.users.login_status != UserStatus.OFFLINE:
+            self._open_pending_files()
 
     def on_confirm_quit_request(self, *_args):
         core.confirm_quit()
@@ -1021,6 +1257,10 @@ class Application:
 
         core.confirm_quit()
 
+    def on_query_end(self, *_args):
+        self._inhibit_logout(_("Saving configuration…"))
+        core.quit()
+
     def on_shutdown(self, *_args):
 
         if self.about is not None:
@@ -1031,6 +1271,12 @@ class Application:
 
         if self.preferences is not None:
             self.preferences.destroy()
+
+        if self.plugin_menu is not None:
+            self.plugin_menu.destroy()
+
+        if self.plugin_settings is not None:
+            self.plugin_settings.destroy()
 
         if self.chat_history is not None:
             self.chat_history.destroy()
@@ -1059,4 +1305,5 @@ class Application:
         if self.tray_icon is not None:
             self.tray_icon.destroy()
 
+        self._uninhibit_logout()
         self.__dict__.clear()

@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2020-2025 Nicotine+ Contributors
+# SPDX-FileCopyrightText: 2020-2026 Nicotine+ Contributors
 # SPDX-FileCopyrightText: 2016-2017 Michael Labouebe <gfarmerfr@free.fr>
 # SPDX-FileCopyrightText: 2016-2018 Mutnick <mutnick@techie.com>
 # SPDX-FileCopyrightText: 2013 eLvErDe <gandalf@le-vert.net>
@@ -122,7 +122,7 @@ class Downloads(Transfers):
     def on_try_clear_queued(self, *_args):
 
         OptionDialog(
-            parent=self.window,
+            application=self.window.application,
             title=_("Clear Queued Downloads"),
             message=_("Do you really want to clear all queued downloads?"),
             buttons=[
@@ -139,7 +139,7 @@ class Downloads(Transfers):
     def on_try_clear_all(self, *_args):
 
         OptionDialog(
-            parent=self.window,
+            application=self.window.application,
             title=_("Clear All Downloads"),
             message=_("Do you really want to clear all downloads?"),
             buttons=[
@@ -161,7 +161,7 @@ class Downloads(Transfers):
     def download_large_folder(self, username, folder, num_files, download_callback, callback_args):
 
         OptionDialog(
-            parent=self.window,
+            application=self.window.application,
             title=ngettext(
                 "Download %(num)s File?",
                 "Download %(num)s Files?",
@@ -225,10 +225,10 @@ class Downloads(Transfers):
         if not transfer:
             return
 
-        user = transfer.username
+        username = transfer.username
         path = transfer.virtual_path
 
-        core.userbrowse.browse_user(user, path=path)
+        core.userbrowse.browse_user(username, path=path)
 
     def on_clear_queued(self, *_args):
         core.downloads.clear_downloads(statuses={TransferStatus.QUEUED})

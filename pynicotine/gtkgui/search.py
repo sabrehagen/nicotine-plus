@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2020-2025 Nicotine+ Contributors
+# SPDX-FileCopyrightText: 2020-2026 Nicotine+ Contributors
 # SPDX-FileCopyrightText: 2016-2018 Mutnick <mutnick@techie.com>
 # SPDX-FileCopyrightText: 2016-2017 Michael Labouebe <gfarmerfr@free.fr>
 # SPDX-FileCopyrightText: 2008-2011 quinox <quinox@users.sf.net>
@@ -11,6 +11,7 @@ import os
 import re
 
 from collections import deque
+from dataclasses import dataclass
 from itertools import islice
 
 from gi.repository import GLib
@@ -40,22 +41,20 @@ from pynicotine.gtkgui.widgets.theme import remove_css_class
 from pynicotine.gtkgui.widgets.treeview import TreeView
 from pynicotine.gtkgui.widgets.treeview import create_grouping_menu
 from pynicotine.logfacility import log
+from pynicotine.search import SearchMode
 from pynicotine.shares import FileTypes
-from pynicotine.slskmessages import FileListMessage
-from pynicotine.slskmessages import UserStatus
+from pynicotine.slskmessages import FileAttributes
 from pynicotine.utils import factorize
 from pynicotine.utils import humanize
 from pynicotine.utils import human_size
 from pynicotine.utils import human_speed
 
 
+@dataclass(slots=True, eq=False)
 class SearchResultFile:
-    __slots__ = ("path", "attributes", "is_downloading")
-
-    def __init__(self, path, attributes=None, is_downloading=False):
-        self.path = path
-        self.attributes = attributes
-        self.is_downloading = is_downloading
+    path: str
+    attributes: FileAttributes | None = None
+    is_downloading: bool = False
 
 
 class Searches(IconNotebook):
@@ -77,22 +76,22 @@ class Searches(IconNotebook):
         self.toolbar_default_widget = window.search_entry
 
         self.modes = {
-            "global": _("_Global"),
-            "buddies": _("_Buddies"),
-            "rooms": _("_Rooms"),
-            "user": _("_User")
+            SearchMode.GLOBAL: _("_Global"),
+            SearchMode.BUDDIES: _("_Buddies"),
+            SearchMode.ROOMS: _("_Rooms"),
+            SearchMode.USER: _("_User")
         }
 
         mode_menu = PopupMenu(window.application)
         mode_menu.add_items(
-            ("O" + self.modes["global"], "win.search-mode", "global"),
-            ("O" + self.modes["buddies"], "win.search-mode", "buddies"),
-            ("O" + self.modes["rooms"], "win.search-mode", "rooms"),
-            ("O" + self.modes["user"], "win.search-mode", "user")
+            ("O" + self.modes[SearchMode.GLOBAL], "win.search-mode", SearchMode.GLOBAL),
+            ("O" + self.modes[SearchMode.BUDDIES], "win.search-mode", SearchMode.BUDDIES),
+            ("O" + self.modes[SearchMode.ROOMS], "win.search-mode", SearchMode.ROOMS),
+            ("O" + self.modes[SearchMode.USER], "win.search-mode", SearchMode.USER)
         )
         mode_menu.update_model()
         mode_menu.set_menu_button(window.search_mode_button)
-        window.search_mode_label.set_label(self.modes["global"])
+        window.search_mode_label.set_label(self.modes[SearchMode.GLOBAL])
 
         if GTK_API_VERSION >= 4:
             inner_button = next(iter(window.search_mode_button))
@@ -118,12 +117,16 @@ class Searches(IconNotebook):
 
         for event_name, callback in (
             ("add-search", self.add_search),
-            ("add-wish", self.update_wish_button),
+            ("add-wish", self.add_wish),
+            ("clear-wish-filters", self.update_wish_filters),
             ("file-search-response", self.file_search_response),
             ("quit", self.quit),
             ("remove-search", self.remove_search),
-            ("remove-wish", self.update_wish_button),
-            ("show-search", self.show_search)
+            ("remove-wish", self.remove_wish),
+            ("rename-wish", self.rename_wish),
+            ("search-failed", self.search_failed),
+            ("show-search", self.show_search),
+            ("update-wish-filters", self.update_wish_filters)
         ):
             events.connect(event_name, callback)
 
@@ -148,15 +151,14 @@ class Searches(IconNotebook):
 
     def on_focus(self, *_args):
 
-        if self.window.current_page_id != self.window.search_page.id:
-            return True
+        if self.window.current_page_id == self.window.search_page.id:
+            self.window.search_entry.grab_focus()
 
-        self.window.search_entry.grab_focus()
         return True
 
     def on_restore_removed_page(self, page_args):
-        search_term, mode, room, users = page_args
-        core.search.do_search(search_term, mode, room=room, users=users)
+        search_term, mode, room_name, users = page_args
+        core.search.do_search(search_term, mode, room=room_name, users=users)
 
     def on_remove_all_pages(self, *_args):
         core.search.remove_all_searches()
@@ -180,8 +182,8 @@ class Searches(IconNotebook):
 
         self.window.search_mode_label.set_label(self.modes[search_mode])
 
-        self.user_search_combobox.set_visible(search_mode == "user")
-        self.room_search_combobox.set_visible(search_mode == "rooms")
+        self.user_search_combobox.set_visible(search_mode == SearchMode.USER)
+        self.room_search_combobox.set_visible(search_mode == SearchMode.ROOMS)
 
         # Hide popover after click
         self.window.search_mode_button.get_popover().set_visible(False)
@@ -194,15 +196,15 @@ class Searches(IconNotebook):
             return
 
         mode = self.window.lookup_action("search-mode").get_state().get_string()
-        room = self.room_search_combobox.get_text()
-        user = self.user_search_combobox.get_text()
-        users = [user] if user else []
+        room_name = self.room_search_combobox.get_text()
+        username = self.user_search_combobox.get_text()
+        users = [username] if username else []
 
-        if mode == "rooms" and not room:
+        if mode == SearchMode.ROOMS and not room_name:
             return
 
         self.window.search_entry.set_text("")
-        core.search.do_search(text, mode, room=room, users=users)
+        core.search.do_search(text, mode, room=room_name, users=users)
 
     def populate_search_history(self):
 
@@ -227,7 +229,7 @@ class Searches(IconNotebook):
         while self.search_combobox.get_num_items() > core.search.SEARCH_HISTORY_LIMIT:
             self.search_combobox.remove_pos(-1)
 
-    def create_page(self, token, text, mode=None, mode_label=None, room=None, users=None,
+    def create_page(self, token, text, mode=None, mode_label=None, room_name=None, users=None,
                     show_page=True):
 
         page = self.pages.get(token)
@@ -235,7 +237,7 @@ class Searches(IconNotebook):
         if page is None:
             self.pages[token] = page = Search(
                 self, text=text, token=token, mode=mode, mode_label=mode_label,
-                room=room, users=users, show_page=show_page)
+                room_name=room_name, users=users, show_page=show_page)
         else:
             mode_label = page.mode_label
 
@@ -245,8 +247,10 @@ class Searches(IconNotebook):
         if mode_label is not None:
             text = f"({mode_label}) {text}"
 
-        self.append_page(page.container, text, focus_callback=page.on_focus,
-                         close_callback=page.on_close)
+        self.append_page(
+            page.container, text,
+            focus_callback=page.on_focus, read_callback=page.on_read, close_callback=page.on_close
+        )
         page.set_label(self.get_tab_label_inner(page.container))
 
         return page
@@ -255,24 +259,23 @@ class Searches(IconNotebook):
 
         mode = search.mode
         mode_label = None
-        room = search.room
+        room_name = search.room
         users = search.users
 
-        if mode == "rooms":
-            mode_label = room.strip() if room else ""
+        if mode == SearchMode.ROOMS:
+            mode_label = room_name.strip() if room_name else ""
 
-        elif mode == "user":
+        elif mode == SearchMode.USER:
             mode_label = ",".join(users)
 
-        elif mode == "buddies":
+        elif mode == SearchMode.BUDDIES:
             mode_label = _("Buddies")
 
-        page = self.create_page(token, search.term_sanitized, mode, mode_label, room=room, users=users)
+        self.create_page(token, search.term_sanitized, mode, mode_label, room_name=room_name, users=users)
 
         if switch_page:
             self.show_search(token)
 
-        page.show_error_message()
         self.add_search_history_item(search.term_sanitized)
 
     def show_search(self, token):
@@ -295,16 +298,17 @@ class Searches(IconNotebook):
         page.clear()
 
         if page.show_page:
-            mode = page.mode
-
-            if mode == "wishlist":
-                # For simplicity's sake, turn wishlist tabs into regular ones when restored
-                mode = "global"
-
-            self.remove_page(page.container, page_args=(page.text, mode, page.room, page.searched_users))
+            self.remove_page(page.container, page_args=(page.text, page.mode, page.room_name, page.searched_users))
 
         del self.pages[token]
         page.destroy()
+
+    def search_failed(self, token, is_offline=False):
+
+        page = self.pages.get(token)
+
+        if page is not None:
+            page.search_failed(is_offline)
 
     def clear_search_history(self):
 
@@ -345,7 +349,7 @@ class Searches(IconNotebook):
                 return
 
             search_term = search_item.term
-            mode = "wishlist"
+            mode = SearchMode.WISHLIST
             mode_label = _("Wish")
             page = self.create_page(msg.token, search_term, mode, mode_label, show_page=False)
 
@@ -356,6 +360,22 @@ class Searches(IconNotebook):
             return
 
         page.file_search_response(msg)
+
+    def add_wish(self, wish, _search):
+        self.update_wish_button(wish)
+
+    def rename_wish(self, current_wish, new_wish, _search):
+        self.update_wish_button(current_wish)
+        self.update_wish_button(new_wish)
+
+    def remove_wish(self, wish):
+        self.update_wish_button(wish)
+
+    def update_wish_filters(self, wish, _search):
+
+        for page in self.pages.values():
+            if page.mode == SearchMode.WISHLIST and page.text == wish:
+                page.update_wish_filters()
 
     def update_wish_button(self, wish):
 
@@ -395,7 +415,7 @@ class Search:
         "filterpublic": (False, False),
     }
 
-    def __init__(self, searches, text, token, mode, mode_label, room, users, show_page):
+    def __init__(self, searches, text, token, mode, mode_label, room_name, users, show_page):
 
         (
             self.add_wish_button,
@@ -416,12 +436,12 @@ class Search:
             self.filter_file_size_entry,
             self.filter_file_type_container,
             self.filter_file_type_entry,
-            self.filter_free_slot_button,
             self.filter_include_container,
             self.filter_include_entry,
             self.filter_length_container,
             self.filter_length_entry,
             self.filter_public_files_button,
+            self.filter_slot_available_button,
             self.filters_button,
             self.filters_container,
             self.filters_label,
@@ -430,6 +450,7 @@ class Search:
             self.results_button,
             self.results_label,
             self.retry_button,
+            self.store_filters_button,
             self.tree_container
         ) = ui.load(scope=self, path="search.ui")
 
@@ -440,7 +461,7 @@ class Search:
         self.token = token
         self.mode = mode
         self.mode_label = mode_label
-        self.room = room
+        self.room_name = room_name
         self.searched_users = users
         self.show_page = show_page
         self.initialized = False
@@ -453,7 +474,7 @@ class Search:
         self.filters_undo = self.FILTERS_EMPTY
         self.populating_filters = False
         self.refiltering = False
-        self.num_active_filters = 0
+        self.num_enabled_filters = 0
         self.num_results_found = 0
         self.num_results_visible = 0
 
@@ -537,7 +558,7 @@ class Search:
                     "width": 200,
                     "expand_column": True,
                     "sensitive_column": "public_data",
-                    "tooltip_callback": self.on_file_path_tooltip
+                    "tooltip_callback": self.on_folder_path_tooltip
                 },
                 "file_type": {
                     "column_type": "icon",
@@ -633,8 +654,6 @@ class Search:
             ("#" + _("Search _Again"), self.on_search_again),
             ("#" + _("Copy Search Term"), self.on_copy_search_term),
             ("", None),
-            ("#" + _("Clear All Results"), self.on_clear),
-            ("", None),
             ("#" + _("Close All Tabs…"), self.on_close_all_tabs),
             ("#" + _("_Close Tab"), self.on_close)
         )
@@ -651,7 +670,13 @@ class Search:
         Accelerator("<Alt>Return", self.tree_view.widget, self.on_file_properties_accelerator)
 
         # Grouping
-        menu = create_grouping_menu(self.window, config.sections["searches"]["group_searches"], self.on_group)
+        self.expanding = False
+        self.expand_mode = config.sections["searches"]["expand_results"]
+        self.expand_button.set_active(self.expand_mode != "none")
+        self.expand_button.connect("toggled", self.on_toggle_expand_all)
+        self.update_expand_state()
+
+        menu = create_grouping_menu(self.window, config.sections["searches"]["group_searches"], self.on_toggle_grouping)
         self.grouping_button.set_menu_model(menu)
 
         if GTK_API_VERSION >= 4:
@@ -663,12 +688,9 @@ class Search:
             popover = list(self.grouping_button)[-1]
             popover.set_has_arrow(False)
 
-        self.expand_button.set_active(config.sections["searches"]["expand_searches"])
-        self.filter_public_files_button.set_visible(config.sections["searches"]["private_search_results"])
-
         # Filter button widgets
         self.filter_buttons = {
-            "filterslot": self.filter_free_slot_button,
+            "filterslot": self.filter_slot_available_button,
             "filterpublic": self.filter_public_files_button
         }
 
@@ -693,16 +715,14 @@ class Search:
             if GTK_API_VERSION == 3:
                 add_css_class(combobox.dropdown, "dropdown-scrollbar")
 
+        self.filter_public_files_button.set_visible(config.sections["searches"]["private_search_results"])
         self.filters_button.set_active(config.sections["searches"]["filters_visible"])
+        self.store_filters_button.set_visible(core.search.is_wish(self.text))
         self.populate_filter_history()
         self.populate_default_filters()
 
         # Wishlist
         self.update_wish_button()
-
-    def show_error_message(self):
-        if core.users.statuses.get(core.users.login_username, UserStatus.OFFLINE) == UserStatus.OFFLINE:
-            self.info_bar.show_error_message(_("Cannot search for files shared by other users, since you are offline."))
 
     def clear(self):
         self.clear_model(stored_results=True)
@@ -726,6 +746,7 @@ class Search:
     def update_filter_widgets(self):
 
         self.update_result_filters_label()
+        self.store_filters_button.set_sensitive(True)
 
         if self.filters_undo == self.FILTERS_EMPTY:
             tooltip_text = _("Clear Filters")
@@ -764,10 +785,20 @@ class Search:
 
     def populate_default_filters(self):
 
-        if not config.sections["searches"]["enablefilters"]:
+        sfilter = []
+
+        if config.sections["searches"]["enablefilters"]:
+            sfilter = config.sections["searches"]["defilter"]
+
+        if self.mode == SearchMode.WISHLIST:
+            search = core.search.wishlist.get(self.text)
+
+            if search is not None and search.active_filters is not None:
+                sfilter = search.active_filters.serialize()
+
+        if not sfilter:
             return
 
-        sfilter = config.sections["searches"]["defilter"]
         num_filters = len(sfilter)
         stored_filters = self.FILTERS_EMPTY.copy()
 
@@ -801,8 +832,16 @@ class Search:
 
         self.on_refilter()
 
-    def add_result_list(self, result_list, user, country_code, inqueue, ulspeed, h_speed,
-                        h_queue, is_private=False):
+    def update_wish_filters(self):
+        self.populate_default_filters()
+        self.store_filters_button.set_sensitive(False)
+
+    def search_failed(self, is_offline=False):
+        if is_offline:
+            self.info_bar.show_error_message(_("Cannot search for files shared by other users, since you are offline"))
+
+    def add_result_list(self, result_list, username, country_code, num_queued_uploads, upload_speed, h_upload_speed,
+                        h_num_queued_uploads, is_private=False):
         """Adds a list of search results to the treeview.
 
         Lists can either contain publicly or privately shared files.
@@ -818,16 +857,17 @@ class Search:
         # any), so set the end row id to the maximum possible number of new rows.
         end_row_id = self.row_id = self.row_id + (len(result_list) * 2) + 1
 
-        for _code, file_path, size, _ext, file_attributes, *_unused in reversed(result_list):
+        for file_data in reversed(result_list):
             if self.num_results_found >= config.sections["searches"]["max_displayed_results"]:
                 break
 
+            file_path = file_data.path
             file_path_lower = file_path.lower()
 
             if any(word in file_path_lower for word in search.excluded_words):
                 # Filter out results with filtered words (e.g. nicotine -music)
                 log.add_debug(("Filtered out excluded search result %s from user %s for "
-                               'search term "%s"'), (file_path, user, self.text))
+                               'search term "%s"'), (file_path, username, self.text))
                 continue
 
             if not all(word in file_path_lower for word in search.included_words):
@@ -850,17 +890,19 @@ class Search:
             # Join the resulting items into a folder path
             folder_path = "\\".join(file_path_split)
 
+            file_attributes = file_data.attributes
+            size = file_data.size
             h_size = human_size(size, config.sections["ui"]["file_size_unit"])
-            h_quality, bitrate, h_length, length = FileListMessage.parse_audio_quality_length(size, file_attributes)
+            h_quality, bitrate, h_length, length = file_attributes.parse_quality_length(size)
             private_icon_name = "changes-prevent-symbolic" if is_private else ""
             downloading_icon_name = ""
 
             is_result_visible = self.append(
                 [
-                    user,
+                    username,
                     get_flag_icon_name(country_code),
-                    h_speed,
-                    h_queue,
+                    h_upload_speed,
+                    h_num_queued_uploads,
                     private_icon_name,
                     folder_path,
                     get_file_type_icon_name(name),
@@ -869,8 +911,8 @@ class Search:
                     h_size,
                     h_quality,
                     h_length,
-                    ulspeed,
-                    inqueue,
+                    upload_speed,
+                    num_queued_uploads,
                     size,
                     bitrate,
                     length,
@@ -888,46 +930,46 @@ class Search:
 
     def file_search_response(self, msg):
 
-        user = msg.username
+        username = msg.username
 
-        if user in self.users:
+        if username in self.users:
             return
 
         self.initialized = True
 
-        ip_address, _port = msg.addr
         country_code = (
-            core.network_filter.get_country_code(ip_address)
-            or core.users.countries.get(user)
+            core.network_filter.get_country_code(msg.addr.ip)
+            or core.users.countries.get(username)
         )
 
-        if msg.freeulslots:
-            inqueue = 0
-            h_queue = ""
+        if msg.slot_available:
+            num_queued_uploads = 0
+            h_num_queued_uploads = ""
         else:
-            inqueue = msg.inqueue or 1  # Ensure value is always >= 1
-            h_queue = humanize(inqueue)
+            num_queued_uploads = msg.num_queued_uploads or 1  # Ensure value is always >= 1
+            h_num_queued_uploads = humanize(num_queued_uploads)
 
-        h_speed = ""
-        ulspeed = msg.ulspeed or 0
+        h_upload_speed = ""
+        upload_speed = msg.upload_speed or 0
 
-        if ulspeed > 0:
-            h_speed = human_speed(ulspeed)
+        if upload_speed > 0:
+            h_upload_speed = human_speed(upload_speed)
 
         update_ui_private = False
 
-        if msg.privatelist and config.sections["searches"]["private_search_results"]:
+        if msg.private_files and config.sections["searches"]["private_search_results"]:
             update_ui_private = self.add_result_list(
-                msg.privatelist, user, country_code, inqueue, ulspeed, h_speed, h_queue,
-                is_private=True
+                msg.private_files, username, country_code, num_queued_uploads, upload_speed, h_upload_speed,
+                h_num_queued_uploads, is_private=True
             )
 
         update_ui = self.add_result_list(
-            msg.list, user, country_code, inqueue, ulspeed, h_speed, h_queue) or update_ui_private
+            msg.public_files, username, country_code, num_queued_uploads, upload_speed, h_upload_speed,
+            h_num_queued_uploads) or update_ui_private
 
         if update_ui:
             # If this search wasn't initiated by us (e.g. wishlist), and the results aren't spoofed, show tab
-            is_wish = (self.mode == "wishlist")
+            is_wish = (self.mode == SearchMode.WISHLIST)
 
             if not self.show_page:
                 self.searches.create_page(self.token, self.text)
@@ -959,8 +1001,9 @@ class Search:
 
     def add_row_to_model(self, row):
 
-        (user, flag, h_speed, h_queue, private_icon_name, h_folder_path, _unused, _unused, _unused, _unused,
-            _unused, _unused, speed, queue, _unused, _unused, _unused, is_public, file_data, _unused) = row
+        (username, flag, h_upload_speed, h_num_queued_uploads, private_icon_name, h_folder_path, _unused, _unused,
+            _unused, _unused, _unused, _unused, upload_speed, num_queued_uploads, _unused, _unused, _unused,
+            is_public, file_data, _unused) = row
 
         expand_allowed = self.initialized
         expand_user = False
@@ -975,13 +1018,13 @@ class Search:
             empty_int = 0
             empty_str = ""
 
-            if user not in self.users:
+            if username not in self.users:
                 iterator = self.tree_view.add_row(
                     [
-                        user,
+                        username,
                         flag,
-                        h_speed,
-                        h_queue,
+                        h_upload_speed,
+                        h_num_queued_uploads,
                         empty_str,
                         empty_str,
                         empty_str,
@@ -990,8 +1033,8 @@ class Search:
                         empty_str,
                         empty_str,
                         empty_str,
-                        speed,
-                        queue,
+                        upload_speed,
+                        num_queued_uploads,
                         empty_int,
                         empty_int,
                         empty_int,
@@ -1002,26 +1045,26 @@ class Search:
                 )
 
                 if expand_allowed:
-                    expand_user = self.grouping_mode == "folder_grouping" or self.expand_button.get_active()
+                    expand_user = self.grouping_mode == "folder_grouping" or self.expand_mode != "none"
 
                 self.row_id -= 1
-                self.users[user] = (iterator, deque())
+                self.users[username] = (iterator, deque())
 
-            user_iterator, user_child_iterators = self.users[user]
+            user_iterator, user_child_iterators = self.users[username]
 
             if self.grouping_mode == "folder_grouping":
                 # Group by folder
 
                 folder_path = file_data.path.rpartition("\\")[0]
-                user_folder_path = user + folder_path
+                user_folder_path = username + folder_path
 
                 if user_folder_path not in self.folders:
                     iterator = self.tree_view.add_row(
                         [
-                            user,
+                            username,
                             flag,
-                            h_speed,
-                            h_queue,
+                            h_upload_speed,
+                            h_num_queued_uploads,
                             private_icon_name,
                             h_folder_path,
                             empty_str,
@@ -1030,8 +1073,8 @@ class Search:
                             empty_str,
                             empty_str,
                             empty_str,
-                            speed,
-                            queue,
+                            upload_speed,
+                            num_queued_uploads,
                             empty_int,
                             empty_int,
                             empty_int,
@@ -1041,7 +1084,7 @@ class Search:
                         ], select_row=False, parent_iterator=user_iterator
                     )
                     user_child_iterators.append(iterator)
-                    expand_folder = expand_allowed and self.expand_button.get_active()
+                    expand_folder = expand_allowed and self.expand_mode == "all"
                     self.row_id -= 1
                     self.folders[user_folder_path] = (iterator, deque())
 
@@ -1055,10 +1098,10 @@ class Search:
                 parent_iterator = user_iterator
 
         else:
-            if user not in self.users:
-                self.users[user] = (None, deque())
+            if username not in self.users:
+                self.users[username] = (None, deque())
 
-            user_iterator, user_child_iterators = self.users[user]
+            user_iterator, user_child_iterators = self.users[username]
 
         row[19] = self.row_id
         iterator = self.tree_view.add_row(row, select_row=False, parent_iterator=parent_iterator)
@@ -1256,7 +1299,7 @@ class Search:
 
     def check_filter(self, row):
 
-        if self.num_active_filters <= 0:
+        if self.num_enabled_filters <= 0:
             return True
 
         for filter_id, (filter_value, _h_filter_value) in self.filters.items():
@@ -1294,15 +1337,15 @@ class Search:
 
     def update_result_filters_label(self):
 
-        if self.num_active_filters > 0:
-            label = _("_Result Filters [%d]") % self.num_active_filters
+        if self.num_enabled_filters > 0:
+            label = _("_Result Filters [%d]") % self.num_enabled_filters
         else:
             label = _("_Result Filters")
 
         self.filters_label.set_label(label)
         self.filters_button.set_tooltip_text(
-            ngettext("%(num)s Active Filter", "%(num)s Active Filters", self.num_active_filters) % {
-                "num": self.num_active_filters
+            ngettext("%(num)s Filter Enabled", "%(num)s Filters Enabled", self.num_enabled_filters) % {
+                "num": self.num_enabled_filters
             }
         )
 
@@ -1341,36 +1384,36 @@ class Search:
         self.update_result_counter()
 
         self.tree_view.unfreeze()
-
-        if self.grouping_mode != "ungrouped":
-            # Group by folder or user
-
-            if self.expand_button.get_active():
-                self.tree_view.expand_all_rows()
-            else:
-                self.tree_view.collapse_all_rows()
-
-                if self.grouping_mode == "folder_grouping":
-                    self.tree_view.expand_root_rows()
+        self.update_expand_state()
 
         self.initialized = True
 
     def update_wish_button(self):
 
-        if self.mode not in {"global", "wishlist"}:
+        if self.mode not in {SearchMode.GLOBAL, SearchMode.WISHLIST}:
             self.add_wish_button.set_visible(False)
             return
 
-        if not core.search.is_wish(self.text):
+        is_wish = core.search.is_wish(self.text)
+
+        if not is_wish:
             icon_name = "list-add-symbolic"
             label = _("Add Wi_sh")
+
+            add_css_class(self.filters_button, "flat")
+            add_css_class(self.store_filters_button, "flat")
         else:
             icon_name = "list-remove-symbolic"
             label = _("Remove Wi_sh")
 
+            remove_css_class(self.filters_button, "flat")
+            remove_css_class(self.store_filters_button, "flat")
+
         icon_args = (Gtk.IconSize.BUTTON,) if GTK_API_VERSION == 3 else ()  # pylint: disable=no-member
         self.add_wish_icon.set_from_icon_name(icon_name, *icon_args)
         self.add_wish_label.set_label(label)
+
+        self.store_filters_button.set_visible(is_wish)
 
     def on_add_wish(self, *_args):
 
@@ -1379,11 +1422,27 @@ class Search:
         else:
             core.search.add_wish(self.text)
 
-    def add_popup_menu_user(self, popup, user):
+    def on_store_filters(self, *_args):
+
+        if not core.search.is_wish(self.text):
+            return
+
+        self.on_refilter()
+
+        filters = []
+
+        for _filter_value, h_filter_value in self.filters.values():
+            filters.append(h_filter_value)
+
+        core.search.set_custom_filters(self.text, *filters)
+
+        self.store_filters_button.set_sensitive(False)
+
+    def add_popup_menu_user(self, popup, username):
 
         popup.add_items(
             ("", None),
-            ("#" + _("Select User's Results"), self.on_select_user_results, user)
+            ("#" + _("Select User's Results"), self.on_select_user_results, username)
         )
         popup.update_model()
         popup.toggle_user_items()
@@ -1397,17 +1456,17 @@ class Search:
 
         # Multiple users, create submenus for some of them
         if len(self.selected_users) > 1:
-            for user in islice(self.selected_users, 20):
-                popup = UserPopupMenu(self.window.application, username=user, tab_name="search")
-                self.add_popup_menu_user(popup, user)
-                self.popup_menu_users.add_items((">" + user, popup))
+            for username in islice(self.selected_users, 20):
+                popup = UserPopupMenu(self.window.application, username=username, tab_name="search")
+                self.add_popup_menu_user(popup, username)
+                self.popup_menu_users.add_items((">" + username, popup))
                 self.popup_menu_users.update_model()
             return
 
         # Single user, add items directly to "User Actions" submenu
-        user = next(iter(self.selected_users), None)
-        self.popup_menu_users.setup_user_menu(user)
-        self.add_popup_menu_user(self.popup_menu_users, user)
+        username = next(iter(self.selected_users), None)
+        self.popup_menu_users.setup_user_menu(username)
+        self.add_popup_menu_user(self.popup_menu_users, username)
 
     def on_close_filter_bar_accelerator(self, *_args):
         """Escape - hide filter bar."""
@@ -1429,12 +1488,12 @@ class Search:
         self.on_file_properties()
         return True
 
-    def on_select_user_results(self, _action, _parameter, selected_user):
+    def on_select_user_results(self, _action, _parameter, selected_username):
 
         if not self.selected_users:
             return
 
-        _user_iterator, user_child_iterators = self.users[selected_user]
+        _user_iterator, user_child_iterators = self.users[selected_username]
 
         self.tree_view.unselect_all_rows()
 
@@ -1443,7 +1502,7 @@ class Search:
                 self.tree_view.select_row(iterator, should_scroll=False)
                 continue
 
-            user_folder_path = selected_user + self.tree_view.get_row_value(iterator, "file_data").path
+            user_folder_path = selected_username + self.tree_view.get_row_value(iterator, "file_data").path
             user_folder_data = self.folders.get(user_folder_path)
 
             if not user_folder_data:
@@ -1456,10 +1515,10 @@ class Search:
 
     def select_result(self, iterator):
 
-        user = self.tree_view.get_row_value(iterator, "user")
+        username = self.tree_view.get_row_value(iterator, "user")
 
-        if user not in self.selected_users:
-            self.selected_users[user] = None
+        if username not in self.selected_users:
+            self.selected_users[username] = None
 
         if self.tree_view.get_row_value(iterator, "filename"):
             row_id = self.tree_view.get_row_value(iterator, "id_data")
@@ -1469,18 +1528,18 @@ class Search:
 
             return
 
-        self.select_child_results(iterator, user)
+        self.select_child_results(iterator, username)
 
-    def select_child_results(self, iterator, user):
+    def select_child_results(self, iterator, username):
 
         folder_path = self.tree_view.get_row_value(iterator, "folder")
 
         if folder_path:
             folder_path = self.tree_view.get_row_value(iterator, "file_data").path
-            user_folder_path = user + folder_path
+            user_folder_path = username + folder_path
             row_data = self.folders[user_folder_path]
         else:
-            row_data = self.users[user]
+            row_data = self.users[username]
 
         _row_iter, child_transfers = row_data
 
@@ -1520,11 +1579,25 @@ class Search:
 
         self.results_label.set_text(humanize(self.num_results_visible) + str_plus)
 
-    def on_file_path_tooltip(self, treeview, iterator):
+    def on_folder_path_tooltip(self, treeview, iterator):
 
         file_data = treeview.get_row_value(iterator, "file_data")
 
         if not file_data:
+            return None
+
+        folder_path = file_data.path
+
+        if treeview.get_row_value(iterator, "filename"):
+            folder_path, _separator, _basename = file_data.path.rpartition("\\")
+
+        return folder_path
+
+    def on_file_path_tooltip(self, treeview, iterator):
+
+        file_data = treeview.get_row_value(iterator, "file_data")
+
+        if not file_data or not treeview.get_row_value(iterator, "filename"):
             return None
 
         return file_data.path
@@ -1538,8 +1611,8 @@ class Search:
 
         # Always include bitrate in tooltip
         size = treeview.get_row_value(iterator, "size_data")
-        h_quality, _bitrate, _h_length, _length = FileListMessage.parse_audio_quality_length(
-            size, file_data.attributes, always_show_bitrate=True)
+        h_quality, _bitrate, _h_length, _length = file_data.attributes.parse_quality_length(
+            size, always_show_bitrate=True)
 
         return h_quality
 
@@ -1578,9 +1651,9 @@ class Search:
         user_folder_paths = set()
 
         for iterator in self.selected_results.values():
-            user = self.tree_view.get_row_value(iterator, "user")
+            username = self.tree_view.get_row_value(iterator, "user")
             file_data = self.tree_view.get_row_value(iterator, "file_data")
-            user_folder_paths.add((user, file_data.path.rpartition("\\")[0]))
+            user_folder_paths.add((username, file_data.path.rpartition("\\")[0]))
 
         self.popup_menu.update_item_label(
             "download_folders",
@@ -1596,10 +1669,10 @@ class Search:
         if iterator is None:
             return
 
-        user = self.tree_view.get_row_value(iterator, "user")
+        username = self.tree_view.get_row_value(iterator, "user")
         path = self.tree_view.get_row_value(iterator, "file_data").path
 
-        core.userbrowse.browse_user(user, path=path)
+        core.userbrowse.browse_user(username, path=path)
 
     def on_user_profile(self, *_args):
 
@@ -1608,8 +1681,8 @@ class Search:
         if iterator is None:
             return
 
-        user = self.tree_view.get_row_value(iterator, "user")
-        core.userinfo.show_user(user)
+        username = self.tree_view.get_row_value(iterator, "user")
+        core.userinfo.show_user(username)
 
     def on_file_properties(self, *_args):
 
@@ -1651,13 +1724,13 @@ class Search:
     def on_download_files(self, *_args, download_folder_path=None):
 
         for iterator in self.selected_results.values():
-            user = self.tree_view.get_row_value(iterator, "user")
+            username = self.tree_view.get_row_value(iterator, "user")
             file_data = self.tree_view.get_row_value(iterator, "file_data")
             file_path = file_data.path
             size = self.tree_view.get_row_value(iterator, "size_data")
 
             core.downloads.enqueue_download(
-                user, file_path, folder_path=download_folder_path, size=size,
+                username, file_path, folder_path=download_folder_path, size=size,
                 file_attributes=file_data.attributes)
 
             file_data.is_downloading = True
@@ -1675,7 +1748,7 @@ class Search:
     def on_download_files_to(self, *_args):
 
         FolderChooser(
-            parent=self.window,
+            application=self.window.application,
             title=_("Select Destination Folder for Files"),
             callback=self.on_download_files_to_selected,
             initial_folder=(
@@ -1767,9 +1840,9 @@ class Search:
         if iterator is None:
             return
 
-        user = self.tree_view.get_row_value(iterator, "user")
+        username = self.tree_view.get_row_value(iterator, "user")
         file_path = self.tree_view.get_row_value(iterator, "file_data").path
-        url = core.userbrowse.get_soulseek_url(user, file_path)
+        url = core.userbrowse.get_soulseek_url(username, file_path)
         clipboard.copy_text(url)
 
     def on_copy_folder_url(self, *_args):
@@ -1779,10 +1852,10 @@ class Search:
         if iterator is None:
             return
 
-        user = self.tree_view.get_row_value(iterator, "user")
+        username = self.tree_view.get_row_value(iterator, "user")
         file_path = self.tree_view.get_row_value(iterator, "file_data").path
         folder_path, separator, _basename = file_path.rpartition("\\")
-        url = core.userbrowse.get_soulseek_url(user, folder_path + separator)
+        url = core.userbrowse.get_soulseek_url(username, folder_path + separator)
 
         clipboard.copy_text(url)
 
@@ -1791,9 +1864,9 @@ class Search:
         if self.num_results_found > self.num_results_visible:
             self.on_clear_undo_filters()
         else:
-            self.window.application.lookup_action("configure-searches").activate()
+            self.window.application.lookup_action("preferences").activate()
 
-    def on_group(self, action, state):
+    def on_toggle_grouping(self, action, state):
 
         mode = state.get_string()
         active = mode != "ungrouped"
@@ -1822,27 +1895,59 @@ class Search:
 
         action.set_state(state)
 
-    def on_toggle_expand_all(self, *_args):
+    def update_expand_state(self):
 
-        active = self.expand_button.get_active()
+        if not self.expand_button.get_visible():
+            return
 
-        if active:
+        self.expanding = True
+
+        if self.expand_mode == "all":
             icon_name = "view-restore-symbolic"
             tooltip_text = _("Collapse All")
+
+            self.expand_button.set_active(True)
             self.tree_view.expand_all_rows()
+
+        elif self.expand_mode == "partial" and self.grouping_mode == "folder_grouping":
+            icon_name = "view-fullscreen-symbolic"
+            tooltip_text = _("Expand All")
+
+            self.expand_button.set_active(True)
+            self.tree_view.collapse_all_rows()
+            self.tree_view.expand_root_rows()
+
         else:
             icon_name = "view-fullscreen-symbolic"
             tooltip_text = _("Expand All")
-            self.tree_view.collapse_all_rows()
 
-            if self.grouping_mode == "folder_grouping":
-                self.tree_view.expand_root_rows()
+            self.expand_button.set_active(False)
+            self.tree_view.collapse_all_rows()
 
         icon_args = (Gtk.IconSize.BUTTON,) if GTK_API_VERSION == 3 else ()  # pylint: disable=no-member
         self.expand_icon.set_from_icon_name(icon_name, *icon_args)
         self.expand_button.set_tooltip_text(tooltip_text)
 
-        config.sections["searches"]["expand_searches"] = active
+        self.expanding = False
+
+    def on_toggle_expand_all(self, *_args):
+
+        if self.expanding or not self.expand_button.get_visible():
+            return
+
+        if self.expand_mode == "none":
+            self.expand_mode = "all" if self.grouping_mode == "user_grouping" else "partial"
+
+        elif self.expand_mode == "partial":
+            self.expand_mode = "all"
+
+        elif self.expand_mode == "all":
+            self.expand_mode = "none"
+
+        self.update_expand_state()
+
+        config.sections["searches"]["expand_results_depth"] = self.expand_mode
+        config.write_configuration()
 
     def on_toggle_filters(self, *_args):
 
@@ -1861,16 +1966,16 @@ class Search:
 
     def on_edit_search(self, *_args):
 
-        if self.mode == "wishlist":
+        if self.mode == SearchMode.WISHLIST:
             self.window.application.lookup_action("wishlist").activate()
             return
 
         self.window.lookup_action("search-mode").change_state(GLib.Variant.new_string(self.mode))
 
         if self.mode == "room":
-            self.window.room_search_entry.set_text(self.room)
+            self.window.room_search_entry.set_text(self.room_name)
 
-        elif self.mode == "user":
+        elif self.mode == SearchMode.USER:
             self.window.user_search_entry.set_text(self.searched_users[0])
 
         self.window.search_entry.set_text(self.text)
@@ -1878,10 +1983,8 @@ class Search:
         self.window.search_entry.grab_focus_without_selecting()
 
     def on_search_again(self, *_args):
-
         self.info_bar.set_visible(False)
         core.search.send_search_request(self.token)
-        self.show_error_message()
 
     def on_refilter(self, *_args):
 
@@ -1898,7 +2001,7 @@ class Search:
         filter_country_str = self.filter_country_combobox.get_text().strip()
         filter_file_type_str = self.filter_file_type_combobox.get_text().strip()
         filter_length_str = self.filter_length_combobox.get_text().strip()
-        filter_free_slot = self.filter_free_slot_button.get_active()
+        filter_slot_available = self.filter_slot_available_button.get_active()
         filter_public = self.filter_public_files_button.get_active()
 
         # Include/exclude text
@@ -1959,7 +2062,7 @@ class Search:
             "filterout": (filter_out, filter_out_str),
             "filtersize": (filter_size, filter_size_str),
             "filterbr": (filter_bitrate, filter_bitrate_str),
-            "filterslot": (filter_free_slot, filter_free_slot),
+            "filterslot": (filter_slot_available, filter_slot_available),
             "filtercc": (filter_country, filter_country_str),
             "filtertype": (filter_file_type, filter_file_type_str),
             "filterlength": (filter_length, filter_length_str),
@@ -1978,7 +2081,7 @@ class Search:
             # Filters active, enable Clear Filters
             self.filters_undo = self.FILTERS_EMPTY
 
-        self.num_active_filters = 0
+        self.num_enabled_filters = 0
 
         # Add filters to history
         for filter_id, (_value, h_value) in filters.items():
@@ -1989,7 +2092,7 @@ class Search:
                 continue
 
             self.push_history(filter_id, h_value)
-            self.num_active_filters += 1
+            self.num_enabled_filters += 1
 
         # Apply the new filters
         self.filters = filters
@@ -2033,16 +2136,6 @@ class Search:
         if not self.filters_button.get_active():
             self.tree_view.grab_focus()
 
-    def on_clear(self, *_args):
-
-        self.clear_model(stored_results=True)
-
-        # Allow parsing search result messages again
-        core.search.add_allowed_token(self.token)
-
-        # Update number of results widget
-        self.update_result_counter()
-
     def on_focus(self, *_args):
 
         if not self.window.search_entry.get_text():
@@ -2050,6 +2143,18 @@ class Search:
             self.tree_view.grab_focus()
 
         return True
+
+    def on_read(self, *_args):
+
+        search = core.search.wishlist.get(self.text)
+
+        if search is None or search.token != self.token:
+            return
+
+        for row in self.all_data:
+            if self.check_filter(row):
+                username = row[0]
+                search.ignored_users.add(username)
 
     def on_close(self, *_args):
         core.search.remove_search(self.token)

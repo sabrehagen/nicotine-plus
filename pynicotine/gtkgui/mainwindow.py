@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2020-2025 Nicotine+ Contributors
+# SPDX-FileCopyrightText: 2020-2026 Nicotine+ Contributors
 # SPDX-FileCopyrightText: 2016-2017 Michael Labouebe <gfarmerfr@free.fr>
 # SPDX-FileCopyrightText: 2016-2018 Mutnick <mutnick@techie.com>
 # SPDX-FileCopyrightText: 2008-2011 quinox <quinox@users.sf.net>
@@ -35,6 +35,7 @@ from pynicotine.gtkgui.widgets import ui
 from pynicotine.gtkgui.widgets.dialogs import MessageDialog
 from pynicotine.gtkgui.widgets.iconnotebook import IconNotebook
 from pynicotine.gtkgui.widgets.popupmenu import PopupMenu
+from pynicotine.gtkgui.widgets.textentry import MessageEntry
 from pynicotine.gtkgui.widgets.textentry import TextSearchBar
 from pynicotine.gtkgui.widgets.textview import TextView
 from pynicotine.gtkgui.widgets.theme import USER_STATUS_ICON_NAMES
@@ -44,6 +45,7 @@ from pynicotine.gtkgui.widgets.theme import set_global_style
 from pynicotine.gtkgui.widgets.theme import set_use_header_bar
 from pynicotine.gtkgui.widgets.window import Window
 from pynicotine.logfacility import log
+from pynicotine.slskmessages import MentionType
 from pynicotine.slskmessages import UserStatus
 from pynicotine.utils import humanize
 from pynicotine.utils import open_folder_path
@@ -58,7 +60,6 @@ class MainWindow(Window):
         self.auto_away = False
         self.away_timer_id = None
         self.away_cooldown_time = 0
-        self.is_fullscreen = False
         self.gesture_click = None
         self.window_active_handler = None
         self.window_visible_handler = None
@@ -97,7 +98,7 @@ class MainWindow(Window):
             self.header_bar,
             self.header_end,
             self.header_end_container,
-            self.header_menu,
+            self.header_menu_button,
             self.header_title,
             self.hide_window_button,
             self.horizontal_paned,
@@ -109,6 +110,8 @@ class MainWindow(Window):
             self.log_container,
             self.log_search_bar,
             self.log_view_container,
+            self.message_entry_container,
+            self.plugin_menu_button,
             self.private_content,
             self.private_end,
             self.private_entry,
@@ -117,9 +120,13 @@ class MainWindow(Window):
             self.private_title,
             self.private_toolbar,
             self.room_search_entry,
+            self.scan_progress_button,
+            self.scan_progress_button_icon,
             self.scan_progress_container,
+            self.scan_progress_error_icon,
             self.scan_progress_label,
             self.scan_progress_spinner,
+            self.scan_progress_stack,
             self.search_content,
             self.search_end,
             self.search_entry,
@@ -217,25 +224,33 @@ class MainWindow(Window):
         self.scan_progress_label.freeze_notify()
 
         # Logging
+        self.message_entry = MessageEntry(
+            self.application, command_callback=core.pluginhandler.trigger_cli_command_event,
+            is_compact=True, enable_tab_completion=True
+        )
         self.log_view = TextView(
             self.log_view_container, auto_scroll=not config.sections["logging"]["logcollapsed"],
-            parse_urls=False, editable=False, vertical_margin=5, pixels_below_lines=2
+            parse_urls=False, editable=False, vertical_margin=2, pixels_below_lines=2,
+            message_entry=self.message_entry
         )
         self.log_search_bar = TextSearchBar(
             self.log_view.widget, self.log_search_bar, controller_widget=self.log_container,
             placeholder_text=_("Search log…")
         )
+        self.message_entry.set_parent(container=self.message_entry_container, chat_view=self.log_view)
 
         self.create_log_context_menu()
-        events.connect("log-message", self.log_callback)
 
         # Events
         for event_name, callback in (
+            ("cli-completions", self.update_completions),
+            ("plugin-loaded", self.set_plugin_menu_visible),
+            ("plugin-unloaded", self.set_plugin_menu_visible),
+            ("log-message", self.log_callback),
             ("quit", self.on_quit),
-            ("server-login", self.update_user_status),
-            ("server-disconnect", self.update_user_status),
+            ("server-login", self.server_login),
+            ("server-disconnect", self.server_disconnect),
             ("set-connection-stats", self.set_connection_stats),
-            ("shares-preparing", self.shares_preparing),
             ("shares-ready", self.shares_ready),
             ("shares-scanning", self.shares_scanning),
             ("user-status", self.user_status)
@@ -276,6 +291,7 @@ class MainWindow(Window):
         # Actions and menu
         self.set_up_actions()
         self.set_up_menu()
+        self.set_up_plugin_menu()
 
         # Tab visibility/order
         self.append_main_tabs()
@@ -379,7 +395,6 @@ class MainWindow(Window):
         self.set_urgency_hint(False)
 
     def on_window_fullscreen_changed_gtk4(self, *_args):
-        self.is_fullscreen = self.widget.is_fullscreen()
         self.toggle_fullscreen_toolbar()
 
     def on_window_state_changed_gtk3(self, _window, event):
@@ -387,7 +402,6 @@ class MainWindow(Window):
         if not event.changed_mask & Gdk.WindowState.FULLSCREEN:
             return
 
-        self.is_fullscreen = (event.new_window_state & Gdk.WindowState.FULLSCREEN)
         self.toggle_fullscreen_toolbar()
 
     def on_window_visible_changed(self, *_args):
@@ -403,14 +417,41 @@ class MainWindow(Window):
 
         elif self.privatechat.highlighted_users:
             # Private Chats have a higher priority
-            user = self.privatechat.highlighted_users[-1]
-            notification_text = _("Private Message from %(user)s") % {"user": user}
+            username, (mention_type, mention_keyword) = list(self.privatechat.highlighted_users.items())[-1]
+
+            if mention_type == MentionType.SELF:
+                notification_text = _("Mentioned by %(user)s in Private") % {"user": username}
+
+            elif mention_type == MentionType.KEYWORD:
+                notification_text = _("Keyword %(keyword)s Mentioned by %(user)s in Private") % {
+                    "keyword": mention_keyword,
+                    "user": username
+                }
+            else:
+                notification_text = _("Private Message from %(user)s") % {"user": username}
+
             self.set_urgency_hint(True)
 
         elif self.chatrooms.highlighted_rooms:
             # Allow for the possibility the username is not available
-            room, user = list(self.chatrooms.highlighted_rooms.items())[-1]
-            notification_text = _("Mentioned by %(user)s in Room %(room)s") % {"user": user, "room": room}
+            room_name, (username, mention_type, mention_keyword) = list(self.chatrooms.highlighted_rooms.items())[-1]
+
+            if mention_type == MentionType.SELF:
+                notification_text = _("Mentioned by %(user)s in Room %(room)s") % {"user": username, "room": room_name}
+
+            elif mention_type == MentionType.KEYWORD:
+                notification_text = _("Keyword %(keyword)s Mentioned by %(user)s in Room %(room)s") % {
+                    "keyword": mention_keyword,
+                    "user": username,
+                    "room": room_name
+                }
+
+            elif mention_type == MentionType.USERNAME:
+                notification_text = _("Message by Watched User %(user)s in Room %(room)s") % {
+                    "user": mention_keyword,
+                    "room": room_name
+                }
+
             self.set_urgency_hint(True)
 
         elif any(is_important for is_important in self.search.unread_pages.values()):
@@ -531,21 +572,28 @@ class MainWindow(Window):
     def set_up_menu(self):
 
         menu = self.application.create_hamburger_menu()
-        menu.set_menu_button(self.header_menu)
+        menu.set_menu_button(self.header_menu_button)
 
         if GTK_API_VERSION == 3:
             return
 
         # F10 shortcut to open menu
-        self.header_menu.set_primary(True)
+        self.header_menu_button.set_primary(True)
 
         # Ensure menu button always gets focus after closing menu (fixed in GTK 4.16)
         if (GTK_API_VERSION, GTK_MINOR_VERSION) < (4, 16):
-            popover = self.header_menu.get_popover()
-            popover.connect("closed", lambda *_args: self.header_menu.grab_focus())
+            popover = self.header_menu_button.get_popover()
+            popover.connect("closed", lambda *_args: self.header_menu_button.grab_focus())
+
+    def set_up_plugin_menu(self):
+        menu = self.application.create_plugin_menu()
+        menu.set_menu_button(self.plugin_menu_button)
+
+    def set_plugin_menu_visible(self, *_args):
+        self.plugin_menu_button.set_visible(bool(core.pluginhandler.actions))
 
     def on_menu(self, *_args):
-        self.header_menu.set_active(not self.header_menu.get_active())
+        self.header_menu_button.set_active(not self.header_menu_button.get_active())
 
     # Headerbar/Toolbar #
 
@@ -575,10 +623,6 @@ class MainWindow(Window):
             # Themes decide if header bar buttons should be flat
             if isinstance(widget, Gtk.Button):
                 remove_css_class(widget, "flat")
-
-            # Header bars never contain separators, hide them
-            elif isinstance(widget, Gtk.Separator):
-                widget.set_visible(False)
 
         if GTK_API_VERSION >= 4:
             self.header_title.append(title_widget)
@@ -617,7 +661,7 @@ class MainWindow(Window):
 
         if not self.widget.get_show_menubar():
             self.widget.set_show_menubar(True)
-            self.header_menu.get_popover().set_visible(False)
+            self.header_menu_button.get_popover().set_visible(False)
 
             if GTK_API_VERSION == 3:
                 # Don't override builtin accelerator for menu bar
@@ -633,9 +677,6 @@ class MainWindow(Window):
             # next to text entries raised for more prominence.
             if isinstance(widget, Gtk.Button):
                 add_css_class(widget, "flat")
-
-            elif isinstance(widget, Gtk.Separator):
-                widget.set_visible(True)
 
         toolbar = self.tabs[page_id].toolbar
         toolbar.set_visible(True)
@@ -655,7 +696,7 @@ class MainWindow(Window):
         This is used when changing the active notebook tab.
         """
 
-        if config.sections["ui"]["header_bar"] and not self.is_fullscreen:
+        if config.sections["ui"]["header_bar"] and not self.is_fullscreen():
             self.hide_current_header_bar()
             self.show_header_bar(page_id)
         else:
@@ -699,7 +740,7 @@ class MainWindow(Window):
         if not config.sections["ui"]["header_bar"]:
             return
 
-        if self.is_fullscreen:
+        if self.is_fullscreen():
             self.hide_current_header_bar()
             self.show_toolbar(self.current_page_id, entering_fullscreen=True)
             return
@@ -979,6 +1020,9 @@ class MainWindow(Window):
             self.remove_away_timer()
 
         # Status bar
+        if core.uploads.pending_shutdown:
+            return
+
         username = core.users.login_username
         icon_name = USER_STATUS_ICON_NAMES[status]
         icon_args = (Gtk.IconSize.BUTTON,) if GTK_API_VERSION == 3 else ()  # pylint: disable=no-member
@@ -1010,8 +1054,15 @@ class MainWindow(Window):
             self.user_status_button.set_active(False)
             toggle_status_action.set_enabled(True)
 
+    def server_login(self, msg):
+        if msg.success:
+            self.update_user_status()
+
+    def server_disconnect(self, *_args):
+        self.update_user_status()
+
     def user_status(self, msg):
-        if msg.user == core.users.login_username:
+        if msg.username == core.users.login_username:
             self.update_user_status()
 
     # Search #
@@ -1020,7 +1071,11 @@ class MainWindow(Window):
         self.search.on_search()
 
     def on_search_entry_changed(self, entry, *_args):
-        entry.props.secondary_icon_name = "edit-clear-symbolic" if entry.get_text() else None
+
+        has_text = bool(entry.get_text_length())
+
+        entry.props.secondary_icon_name = "edit-clear-symbolic" if has_text else ""
+        entry.props.secondary_icon_tooltip_text = _("Clear") if has_text else ""
 
     def on_search_entry_icon_press(self, entry, icon_pos, *_args):
 
@@ -1094,8 +1149,8 @@ class MainWindow(Window):
 
     # User Actions #
 
-    def on_add_buddy(self, *_args):
-        self.buddies.on_add_buddy()
+    def on_add_buddy(self, entry, *_args):
+        self.buddies.on_add_buddy(entry)
 
     # Log Pane #
 
@@ -1108,9 +1163,9 @@ class MainWindow(Window):
             ("$" + _("Search"), "app.log-searches"),
             ("$" + _("Chat"), "app.log-chat"),
             ("", None),
-            ("$" + _("[Debug] Connections"), "app.log-connections"),
-            ("$" + _("[Debug] Messages"), "app.log-messages"),
-            ("$" + _("[Debug] Transfers"), "app.log-transfers"),
+            ("$" + _("[Debug] [SLOW] Connections"), "app.log-connections"),
+            ("$" + _("[Debug] [SLOW] Messages"), "app.log-messages"),
+            ("$" + _("[Debug] [SLOW] Transfers"), "app.log-transfers"),
             ("$" + _("[Debug] Miscellaneous"), "app.log-miscellaneous"),
         )
 
@@ -1137,13 +1192,16 @@ class MainWindow(Window):
     def log_callback(self, timestamp_format, msg, title, level):
         events.invoke_main_thread(self.update_log, timestamp_format, msg, title, level)
 
+    def update_completions(self, completions):
+        self.message_entry.set_completions(completions)
+
     def update_log(self, timestamp_format, msg, title, level):
 
         if title:
-            MessageDialog(parent=self, title=title, message=msg, selectable=True).present()
+            MessageDialog(application=self.application, title=title, message=msg, selectable=True).present()
 
         # Keep verbose debug messages out of statusbar to make it more useful
-        if level not in {"transfer", "connection", "message", "miscellaneous"}:
+        if level not in {"transfer", "connection", "message", "miscellaneous", "command"}:
             self.set_status_text(msg)
 
         self.log_view.add_line(msg, timestamp_format=timestamp_format)
@@ -1194,36 +1252,69 @@ class MainWindow(Window):
         if self.connections_label.get_text() != total_conns_text:
             self.connections_label.set_text(total_conns_text)
 
-    def shares_preparing(self):
-
-        label = _("Preparing Shares")
-
-        # Hide widget to keep tooltips for other widgets visible
-        self.scan_progress_container.set_visible(False)
-        self.scan_progress_container.set_tooltip_text(label)
-        self.scan_progress_label.set_label(label)
-        self.scan_progress_container.set_visible(True)
-        self.scan_progress_spinner.start()
-
     def shares_scanning(self, folder_count=None):
 
         if folder_count is not None:
+            if self.scan_progress_stack.get_visible_child() != self.scan_progress_button:
+                # Hide widget to keep tooltips for other widgets visible
+                self.scan_progress_container.set_visible(False)
+                self.scan_progress_container.set_tooltip_text(_("Scanning Shares"))
+                self.scan_progress_container.set_visible(True)
+
+                self.scan_progress_stack.set_visible_child(self.scan_progress_button)
+
             self.scan_progress_label.set_label(
                 _("Scanned Folders: %s") % humanize(folder_count))
             return
 
-        label = _("Scanning Shares")
+        label = _("Preparing Shares")
+
+        remove_css_class(self.scan_progress_container, "error")
+        add_css_class(self.scan_progress_container, "dim-label")
 
         # Hide widget to keep tooltips for other widgets visible
         self.scan_progress_container.set_visible(False)
-        self.scan_progress_container.set_tooltip_text(label)
+
+        self.scan_progress_error_icon.set_visible(False)
         self.scan_progress_label.set_label(label)
-        self.scan_progress_container.set_visible(True)
+        self.scan_progress_container.set_tooltip_text(label)
+        self.scan_progress_stack.set_visible_child(self.scan_progress_spinner)
         self.scan_progress_spinner.start()
 
-    def shares_ready(self, _successful):
-        self.scan_progress_container.set_visible(False)
+        icon_args = (Gtk.IconSize.BUTTON,) if GTK_API_VERSION == 3 else ()  # pylint: disable=no-member
+        self.scan_progress_button_icon.set_from_icon_name("media-playback-stop-symbolic", *icon_args)
+        self.scan_progress_button.set_action_name("app.stop-scanner")
+        self.scan_progress_button.set_tooltip_text(_("Stop Scanning"))
+
+        self.scan_progress_container.set_visible(True)
+
+    def shares_ready(self, successful):
+
+        self.scan_progress_container.set_visible(not successful)
         self.scan_progress_spinner.stop()
+
+        if successful:
+            return
+
+        label = _("Rescan Failed")
+
+        remove_css_class(self.scan_progress_container, "dim-label")
+        add_css_class(self.scan_progress_container, "error")
+
+        # Hide widget to keep tooltips for other widgets visible
+        self.scan_progress_container.set_visible(False)
+
+        self.scan_progress_error_icon.set_visible(True)
+        self.scan_progress_label.set_label(label)
+        self.scan_progress_container.set_tooltip_text(label)
+        self.scan_progress_stack.set_visible_child(self.scan_progress_button)
+
+        icon_args = (Gtk.IconSize.BUTTON,) if GTK_API_VERSION == 3 else ()  # pylint: disable=no-member
+        self.scan_progress_button_icon.set_from_icon_name("view-refresh-symbolic", *icon_args)
+        self.scan_progress_button.set_action_name("app.rescan-shares")
+        self.scan_progress_button.set_tooltip_text(_("Retry"))
+
+        self.scan_progress_container.set_visible(True)
 
     def on_toggle_status(self, *_args):
 
@@ -1271,11 +1362,9 @@ class MainWindow(Window):
             self.hide_window_button.emit("clicked")
             return
 
-        if sys.platform == "win32":
-            if GTK_API_VERSION >= 4:
-                self.widget.minimize()
-            else:
-                self.widget.iconify()
+        # Workaround for GTK issue where window size is wrong after restoring minimized window
+        if GTK_API_VERSION >= 4 and sys.platform == "win32" and self.widget.is_suspended():
+            self.widget.unminimize()
 
         super().hide()
 
@@ -1287,6 +1376,7 @@ class MainWindow(Window):
         self.notebook.destroy()
         self.log_search_bar.destroy()
         self.log_view.destroy()
+        self.message_entry.destroy()
         self.popup_menu_log_view.destroy()
         self.popup_menu_log_categories.destroy()
 
